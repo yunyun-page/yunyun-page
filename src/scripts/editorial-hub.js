@@ -277,7 +277,46 @@ function renderCategoryChips() {
   container.innerHTML = chips.join('');
 }
 
-function renderServiceList(allowShrink = true) {
+const WHEEL_THRESHOLD = 40;
+const WHEEL_COOLDOWN_MS = 380;
+const WHEEL_RESET_MS = 140;
+const TOUCH_SWIPE_THRESHOLD = 48;
+const TOUCH_SWIPE_MAX_MS = 600;
+
+function getTotalPages() {
+  if (!Number.isFinite(state.pageSize)) return 1;
+  const filteredCount = visibleServices(SERVICES, {
+    categoryKey: state.category,
+    query: state.query,
+  }).length;
+  if (filteredCount === 0) return 1;
+  const pageSize = Math.max(1, state.pageSize);
+  return Math.max(1, Math.ceil(filteredCount / pageSize));
+}
+
+function goToPage(nextPage) {
+  const totalPages = getTotalPages();
+  const targetPage = Math.max(1, Math.min(totalPages, nextPage));
+  if (targetPage === state.page) return false;
+  const direction = targetPage > state.page ? 'next' : 'prev';
+  state.page = targetPage;
+  renderServiceList(true, direction);
+  return true;
+}
+
+function normalizeWheelDelta(delta, deltaMode) {
+  if (deltaMode === 1) return delta * 32;
+  if (deltaMode === 2) return delta * 320;
+  return delta;
+}
+
+function canScrollListInternally(listEl, direction) {
+  if (!listEl || listEl.scrollHeight <= listEl.clientHeight + 1) return false;
+  if (direction > 0) return listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 1;
+  return listEl.scrollTop > 1;
+}
+
+function renderServiceList(allowShrink = true, pageDirection = null) {
   const listEl = document.getElementById('ed-service-list');
   const emptyEl = document.getElementById('ed-empty-state');
   const paginationEl = document.getElementById('ed-pagination');
@@ -345,7 +384,20 @@ function renderServiceList(allowShrink = true) {
     })
     .join('');
 
+  if (pageDirection === 'next' || pageDirection === 'prev') {
+    listEl.scrollTop = 0;
+    listEl.classList.remove('is-page-next', 'is-page-prev');
+    void listEl.offsetWidth;
+    listEl.classList.add(pageDirection === 'next' ? 'is-page-next' : 'is-page-prev');
+  }
+
   if (paginationEl) {
+    const activeEl = document.activeElement;
+    const focusedAction =
+      activeEl instanceof HTMLElement && paginationEl.contains(activeEl)
+        ? activeEl.dataset.action
+        : null;
+
     if (totalPages <= 1) {
       paginationEl.hidden = true;
       paginationEl.innerHTML = '';
@@ -353,9 +405,20 @@ function renderServiceList(allowShrink = true) {
       paginationEl.hidden = false;
       paginationEl.innerHTML = `
         <button type="button" class="ed-page-btn" data-action="prev-page" ${state.page <= 1 ? 'disabled' : ''}>← ${escapeHtml(t.prevPage)}</button>
-        <span class="ed-page-info">${state.page} / ${totalPages}</span>
+        <span class="ed-page-info" aria-live="polite" aria-atomic="true">${state.page} / ${totalPages}</span>
         <button type="button" class="ed-page-btn" data-action="next-page" ${state.page >= totalPages ? 'disabled' : ''}>${escapeHtml(t.nextPage)} →</button>
       `;
+
+      if (focusedAction === 'prev-page' || focusedAction === 'next-page') {
+        const sameBtn = paginationEl.querySelector(`[data-action="${focusedAction}"]`);
+        const oppositeAction = focusedAction === 'prev-page' ? 'next-page' : 'prev-page';
+        const oppositeBtn = paginationEl.querySelector(`[data-action="${oppositeAction}"]`);
+        if (sameBtn && !sameBtn.disabled) {
+          sameBtn.focus();
+        } else if (oppositeBtn && !oppositeBtn.disabled) {
+          oppositeBtn.focus();
+        }
+      }
     }
   }
 
@@ -505,13 +568,9 @@ document.addEventListener('click', (event) => {
     }
     refreshServices();
   } else if (action === 'prev-page') {
-    if (state.page > 1) {
-      state.page -= 1;
-      renderServiceList();
-    }
+    goToPage(state.page - 1);
   } else if (action === 'next-page') {
-    state.page += 1;
-    renderServiceList();
+    goToPage(state.page + 1);
   } else if (action === 'reset-filters') {
     state.category = null;
     state.query = '';
@@ -570,18 +629,10 @@ document.addEventListener('keydown', (event) => {
       (active.isContentEditable ||
         ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(active.tagName));
     if (interactive) return;
-    if (event.key === 'ArrowLeft' && state.page > 1) {
-      state.page -= 1;
-      renderServiceList();
+    if (event.key === 'ArrowLeft') {
+      goToPage(state.page - 1);
     } else if (event.key === 'ArrowRight') {
-      const pageSize = Number.isFinite(state.pageSize) ? Math.max(1, state.pageSize) : SERVICES.length;
-      const total = Math.ceil(
-        visibleServices(SERVICES, { categoryKey: state.category, query: state.query }).length / pageSize
-      );
-      if (state.page < total) {
-        state.page += 1;
-        renderServiceList();
-      }
+      goToPage(state.page + 1);
     }
   }
 });
@@ -595,6 +646,125 @@ if (serviceListEl) {
     link.style.setProperty('--mx', `${event.clientX - rect.left}px`);
     link.style.setProperty('--my', `${event.clientY - rect.top}px`);
   });
+}
+
+const scrollContainer =
+  document.getElementById('main-content') || document.querySelector('.ed-directory-section');
+
+let wheelAccum = 0;
+let lastWheelAt = 0;
+let wheelLockUntil = 0;
+let touchStart = null;
+
+if (scrollContainer) {
+  scrollContainer.addEventListener(
+    'wheel',
+    (event) => {
+      if (window.innerWidth < 768 || !Number.isFinite(state.pageSize)) return;
+      if (event.ctrlKey || event.metaKey) return;
+      if (event.target instanceof Element && event.target.closest('textarea, select')) return;
+      if (getTotalPages() <= 1) return;
+
+      const dx = normalizeWheelDelta(event.deltaX, event.deltaMode);
+      const dy = normalizeWheelDelta(event.deltaY, event.deltaMode);
+      const isVertical = Math.abs(dy) >= Math.abs(dx);
+      const primary = isVertical ? dy : dx;
+      if (primary === 0) return;
+
+      const dir = primary > 0 ? 1 : -1;
+      if (
+        isVertical &&
+        serviceListEl &&
+        event.target instanceof Node &&
+        serviceListEl.contains(event.target) &&
+        canScrollListInternally(serviceListEl, dir)
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+
+      const now = Date.now();
+      if (now < wheelLockUntil) {
+        wheelAccum = 0;
+        lastWheelAt = now;
+        return;
+      }
+
+      if (now - lastWheelAt > WHEEL_RESET_MS || (wheelAccum !== 0 && Math.sign(wheelAccum) !== dir)) {
+        wheelAccum = 0;
+      }
+
+      lastWheelAt = now;
+      wheelAccum += primary;
+
+      if (Math.abs(wheelAccum) < WHEEL_THRESHOLD) return;
+
+      wheelAccum = 0;
+      const changed = goToPage(state.page + dir);
+      if (changed) {
+        wheelLockUntil = now + WHEEL_COOLDOWN_MS;
+      }
+    },
+    { passive: false }
+  );
+
+  scrollContainer.addEventListener(
+    'touchstart',
+    (event) => {
+      if (window.innerWidth < 768 || !Number.isFinite(state.pageSize) || getTotalPages() <= 1) {
+        touchStart = null;
+        return;
+      }
+      if (event.touches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const touch = event.touches[0];
+      touchStart = {
+        x: touch.clientX,
+        y: touch.clientY,
+        time: Date.now(),
+        target: event.target,
+      };
+    },
+    { passive: true }
+  );
+
+  scrollContainer.addEventListener(
+    'touchend',
+    (event) => {
+      if (!touchStart || event.changedTouches.length !== 1) {
+        touchStart = null;
+        return;
+      }
+      const start = touchStart;
+      touchStart = null;
+      if (window.innerWidth < 768 || !Number.isFinite(state.pageSize) || getTotalPages() <= 1) return;
+
+      const touch = event.changedTouches[0];
+      const dx = start.x - touch.clientX;
+      const dy = start.y - touch.clientY;
+      const elapsed = Date.now() - start.time;
+      if (elapsed > TOUCH_SWIPE_MAX_MS || Math.max(Math.abs(dx), Math.abs(dy)) < TOUCH_SWIPE_THRESHOLD) {
+        return;
+      }
+
+      const isVertical = Math.abs(dy) >= Math.abs(dx);
+      const primary = isVertical ? dy : dx;
+      const dir = primary > 0 ? 1 : -1;
+      if (
+        !isVertical ||
+        !serviceListEl ||
+        !(start.target instanceof Node) ||
+        !serviceListEl.contains(start.target) ||
+        !canScrollListInternally(serviceListEl, dir)
+      ) {
+        goToPage(state.page + dir);
+      }
+    },
+    { passive: true }
+  );
 }
 
 let resizeRaf = null;

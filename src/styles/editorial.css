@@ -424,6 +424,31 @@ body.editorial-hub #main-content {
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
+    overscroll-behavior-y: contain;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ed-index.is-page-next {
+    animation: ed-page-in-next 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .ed-index.is-page-prev {
+    animation: ed-page-in-prev 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes ed-page-in-next {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes ed-page-in-prev {
+  from {
+    opacity: 0;
+    translate: 0 -10px;
   }
 }
 

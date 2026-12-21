@@ -259,4 +259,83 @@ describe('editorial-hub core interactions', () => {
     click('[data-action="prev-page"]');
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
   });
+
+  test('데스크톱 휠 스크롤로 페이지를 넘기고 쿨다운 중 연속 전환을 막는다', async () => {
+    installDom(1200);
+    await loadHub();
+    const section = document.querySelector('.ed-directory-section');
+    Object.defineProperty(section, 'clientHeight', { configurable: true, value: 200 });
+    window.dispatchEvent(new window.Event('resize'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const list = document.getElementById('ed-service-list');
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+
+    const downEvent = new window.WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
+    list.dispatchEvent(downEvent);
+    assert.equal(downEvent.defaultPrevented, true);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
+
+    // 쿨다운 중 반대 방향 휠은 무시
+    const immediateUpEvent = new window.WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    list.dispatchEvent(immediateUpEvent);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
+
+    // 쿨다운 경과 후 위로 스크롤하면 이전 페이지로 복귀
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const upEvent = new window.WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
+    list.dispatchEvent(upEvent);
+    assert.equal(upEvent.defaultPrevented, true);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+  });
+
+  test('가로 휠도 페이지를 넘기며 미세 스크롤과 확대 제스처는 무시한다', async () => {
+    installDom(1200);
+    await loadHub();
+    const section = document.querySelector('.ed-directory-section');
+    Object.defineProperty(section, 'clientHeight', { configurable: true, value: 200 });
+    window.dispatchEvent(new window.Event('resize'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const list = document.getElementById('ed-service-list');
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+
+    // 미세 스크롤은 전환하지 않음
+    const jitterEvent = new window.WheelEvent('wheel', { deltaY: 10, bubbles: true, cancelable: true });
+    list.dispatchEvent(jitterEvent);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+
+    // 확대 제스처(ctrlKey)는 가로채지 않음
+    const zoomEvent = new window.WheelEvent('wheel', {
+      deltaY: 120,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    list.dispatchEvent(zoomEvent);
+    assert.equal(zoomEvent.defaultPrevented, false);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+
+    // 가로 휠 전환
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    const rightEvent = new window.WheelEvent('wheel', { deltaX: 100, bubbles: true, cancelable: true });
+    list.dispatchEvent(rightEvent);
+    assert.equal(rightEvent.defaultPrevented, true);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
+
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const leftEvent = new window.WheelEvent('wheel', { deltaX: -100, bubbles: true, cancelable: true });
+    list.dispatchEvent(leftEvent);
+    assert.equal(leftEvent.defaultPrevented, true);
+    assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
+  });
+
+  test('모바일 뷰포트에서는 휠 이벤트를 가로채지 않는다', async () => {
+    await loadHub();
+    const list = document.getElementById('ed-service-list');
+    const wheelEvent = new window.WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    list.dispatchEvent(wheelEvent);
+    assert.equal(wheelEvent.defaultPrevented, false);
+    assert.equal(names().length, 4);
+  });
 });
