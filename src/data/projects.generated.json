@@ -4,7 +4,7 @@
     "name": "윤윤",
     "url": "https://yunyun.page"
   },
-  "updatedAt": "2026-12-21T09:01:42.745Z",
+  "updatedAt": "2026-12-21T19:03:53.118Z",
   "source": "cloudflare-dns",
   "projects": [
     {
@@ -229,7 +229,7 @@
         "Web"
       ],
       "status": "live",
-      "icon": "https://pulse.yunyun.page/pulse.svg?v=7",
+      "icon": "https://pulse.yunyun.page/pulse.svg?v=9",
       "order": 9,
       "categoryEn": "AI · Tracker",
       "descriptionEn": "Signal-first tracker for official AI releases, SDK updates, and industry signals from OpenAI, Anthropic, Google, Cursor, Ollama, and more.",
@@ -331,6 +331,23 @@
         "ko": "AiPlanPick",
         "en": "AiPlanPick"
       }
+    },
+    {
+      "id": "totw",
+      "name": {
+        "ko": "TOTW",
+        "en": "TOTW"
+      },
+      "description": "TOTW — Turn of the World: 전 세계 주요 사건을 12개월·53주 단위로 사진과 함께 넘겨보는 인터랙티브 연대기",
+      "url": "https://totw.yunyun.page",
+      "hostname": "totw.yunyun.page",
+      "category": "웹 서비스",
+      "platforms": [
+        "Web"
+      ],
+      "status": "live",
+      "icon": "https://totw.yunyun.page/favicon.svg",
+      "order": 99
     }
   ]
 }
