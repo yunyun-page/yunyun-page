@@ -29,4 +29,10 @@ export interface ValidateProjectsPayloadOptions {
   allowEmpty?: boolean;
 }
 
+export function isAllowedIconHostname(
+  iconHostname: string,
+  expectedHostname?: string,
+  rootDomain?: string
+): boolean;
+
 export function validateProjectsPayload(payload: unknown, options?: ValidateProjectsPayloadOptions): string[];

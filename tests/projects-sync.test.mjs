@@ -47,6 +47,38 @@ describe('extractMetaFromHtml', () => {
     const html = `<meta name="description" content="it's fine">`;
     assert.equal(extractMetaFromHtml(html, 'https://a.b/').description, "it's fine");
   });
+
+  test('data: 및 http: 아이콘은 건너뛰고 뒤의 유효한 https 아이콘을 선택한다', () => {
+    const dataHtml = `<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E"><link rel="icon" href="/fallback-icon.png">`;
+    assert.equal(
+      extractMetaFromHtml(dataHtml, 'https://derm.yunyun.page/').icon,
+      'https://derm.yunyun.page/fallback-icon.png'
+    );
+
+    const httpHtml = `<link rel="icon" href="http://derm.yunyun.page/insecure.png"><link rel="icon" href="https://derm.yunyun.page/secure.svg">`;
+    assert.equal(
+      extractMetaFromHtml(httpHtml, 'https://derm.yunyun.page/').icon,
+      'https://derm.yunyun.page/secure.svg'
+    );
+  });
+
+  test('외부 호스트·유사 도메인·인증정보가 포함된 아이콘은 거부하고 루트 도메인은 허용한다', () => {
+    assert.equal(
+      extractMetaFromHtml(
+        `<link rel="icon" href="https://untrusted.example/canary-icon.png">`,
+        'https://derm.yunyun.page/'
+      ).icon,
+      undefined
+    );
+
+    assert.equal(
+      extractMetaFromHtml(
+        `<link rel="icon" href="https://evil-yunyun.page/icon.png"><link rel="icon" href="https://user:pass@derm.yunyun.page/icon.png"><link rel="icon" href="https://yunyun.page/favicon.svg">`,
+        'https://derm.yunyun.page/'
+      ).icon,
+      'https://yunyun.page/favicon.svg'
+    );
+  });
 });
 
 describe('buildProjectsPayload', () => {
@@ -132,6 +164,41 @@ describe('buildProjectsPayload', () => {
       metaFetcher: async () => ({}),
     });
     assert.equal(fallbackIcon.projects[0].icon, 'https://svc.yunyun.page/old-icon.png');
+  });
+
+  test('신뢰할 수 없는 liveMeta.icon(외부 호스트·data:·http:·인증정보)은 override.icon 및 기본 favicon을 덮어쓰지 않는다', async () => {
+    const registry = {
+      ...baseRegistry,
+      overrides: {
+        svc: {
+          name: { ko: '공식 이름', en: 'Official Name' },
+          icon: 'https://svc.yunyun.page/curated.png',
+          order: 1,
+        },
+      },
+    };
+    const badIcons = [
+      'https://untrusted.example/canary-icon.png',
+      'data:image/svg+xml,<svg/>',
+      'http://svc.yunyun.page/favicon.ico',
+      'https://user:pass@svc.yunyun.page/favicon.ico',
+    ];
+
+    for (const badIcon of badIcons) {
+      const withOverride = await buildProjectsPayload({
+        dnsRecords: [{ type: 'A', name: 'svc.yunyun.page', content: '1.1.1.1' }],
+        registry,
+        metaFetcher: async () => ({ icon: badIcon }),
+      });
+      assert.equal(withOverride.projects[0].icon, 'https://svc.yunyun.page/curated.png');
+
+      const withoutOverride = await buildProjectsPayload({
+        dnsRecords: [{ type: 'A', name: 'svc.yunyun.page', content: '1.1.1.1' }],
+        registry: baseRegistry,
+        metaFetcher: async () => ({ icon: badIcon }),
+      });
+      assert.equal(withoutOverride.projects[0].icon, 'https://svc.yunyun.page/favicon.ico');
+    }
   });
 
   test('override가 없으면 주입된 metaFetcher 결과를 사용한다', async () => {

@@ -2,10 +2,13 @@
 // scripts/sync-projects.mjs(CLI)가 사용하며 구현을 단일화한다.
 import { isIP } from 'node:net';
 
+import { isAllowedIconHostname } from '../../shared/projects-schema.mjs';
+
 const MAX_REDIRECTS = 3;
 const MAX_HTML_BYTES = 65536;
 const MAX_CONTENT_LENGTH_BYTES = 5 * 1024 * 1024;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const DEFAULT_ROOT_DOMAIN = 'yunyun.page';
 
 export function decodeHtmlEntities(input) {
   return String(input)
@@ -90,7 +93,40 @@ function getAttribute(tag, name) {
   return singleQuoted ? singleQuoted[1] : undefined;
 }
 
-export function extractMetaFromHtml(html, baseUrl) {
+function parseHostname(urlString) {
+  if (typeof urlString !== 'string' || !urlString.trim()) return undefined;
+  try {
+    return new URL(urlString).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 후보 아이콘 URL이 안전한 HTTPS URL이고 허용된 호스트(대상 서브도메인 또는 루트 도메인)에
+ * 속하는지 검증한다. 인증 정보(username/password)가 포함된 URL은 거부한다.
+ */
+export function validateIconUrl(
+  candidate,
+  { baseUrl, expectedHostname, rootDomain = DEFAULT_ROOT_DOMAIN } = {}
+) {
+  if (typeof candidate !== 'string' || !candidate.trim()) return undefined;
+  let parsed;
+  try {
+    parsed = baseUrl ? new URL(candidate, baseUrl) : new URL(candidate);
+  } catch {
+    return undefined;
+  }
+  if (parsed.protocol !== 'https:') return undefined;
+  if (parsed.username || parsed.password) return undefined;
+  const resolvedExpectedHost = expectedHostname ?? parseHostname(baseUrl);
+  if (!isAllowedIconHostname(parsed.hostname, resolvedExpectedHost, rootDomain)) {
+    return undefined;
+  }
+  return parsed.href;
+}
+
+export function extractMetaFromHtml(html, baseUrl, options = {}) {
   const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch
     ? normalizeSiteTitle(decodeHtmlEntities(titleMatch[1].replace(/\s+/g, ' ')))
@@ -109,17 +145,21 @@ export function extractMetaFromHtml(html, baseUrl) {
   }
 
   let icon;
+  const expectedHostname = parseHostname(baseUrl);
+  const rootDomain = options.rootDomain ?? DEFAULT_ROOT_DOMAIN;
   const linkTags = html.match(/<link\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) ?? [];
   for (const tag of linkTags) {
     const rel = getAttribute(tag, 'rel');
     if (!rel || !/icon/i.test(rel)) continue;
     const href = getAttribute(tag, 'href');
     if (!href) continue;
-    try {
-      icon = new URL(href, baseUrl).href;
-    } catch {
-      icon = undefined;
-    }
+    const validated = validateIconUrl(href, {
+      baseUrl,
+      expectedHostname,
+      rootDomain,
+    });
+    if (!validated) continue;
+    icon = validated;
     break;
   }
 
@@ -185,7 +225,7 @@ async function readBodyWithByteLimit(body, maxBytes) {
   }
 }
 
-export async function fetchLiveSubdomainMeta(hostname, fetchImpl = fetch) {
+export async function fetchLiveSubdomainMeta(hostname, fetchImpl = fetch, options = {}) {
   let initialUrl;
   try {
     initialUrl = new URL(`https://${hostname}/`);
@@ -256,7 +296,7 @@ export async function fetchLiveSubdomainMeta(hostname, fetchImpl = fetch) {
 
       const html = await readBodyWithByteLimit(res.body, MAX_HTML_BYTES);
       if (html === null) return {};
-      return extractMetaFromHtml(html, currentUrl);
+      return extractMetaFromHtml(html, currentUrl, options);
     }
     return {};
   } catch {
@@ -278,7 +318,8 @@ export async function buildProjectsPayload(options) {
   const excludeRegexes = (options.registry.excludePatterns ?? []).map((p) => new RegExp(p, 'i'));
   const overrides = options.registry.overrides ?? {};
   const fetchMeta =
-    options.metaFetcher ?? (options.fetchLiveMeta ? (h) => fetchLiveSubdomainMeta(h) : null);
+    options.metaFetcher ??
+    (options.fetchLiveMeta ? (h) => fetchLiveSubdomainMeta(h, fetch, { rootDomain }) : null);
 
   const discoveredSubdomains = new Map();
   const allowedTypes = new Set(['A', 'AAAA', 'CNAME']);
@@ -316,6 +357,10 @@ export async function buildProjectsPayload(options) {
   discoveredEntries.forEach(([id, hostname], index) => {
     const override = overrides[id];
     const liveMeta = liveMetas[index] ?? {};
+    const safeLiveIcon = validateIconUrl(liveMeta.icon, {
+      expectedHostname: hostname,
+      rootDomain,
+    });
     if (override) {
       const shortName = normalizeLocalizedShortName(override.shortName);
       projects.push({
@@ -327,7 +372,7 @@ export async function buildProjectsPayload(options) {
         category: override.category ?? '웹 서비스',
         platforms: override.platforms && override.platforms.length > 0 ? override.platforms : ['Web'],
         status: override.status ?? 'live',
-        icon: liveMeta.icon || override.icon || `https://${hostname}/favicon.ico`,
+        icon: safeLiveIcon || override.icon || `https://${hostname}/favicon.ico`,
         order: typeof override.order === 'number' ? override.order : 50,
         ...(override.categoryEn ? { categoryEn: override.categoryEn } : {}),
         ...(override.descriptionEn ? { descriptionEn: override.descriptionEn } : {}),
@@ -348,7 +393,7 @@ export async function buildProjectsPayload(options) {
       category: '웹 서비스',
       platforms: ['Web'],
       status: 'live',
-      icon: liveMeta.icon || `https://${hostname}/favicon.ico`,
+      icon: safeLiveIcon || `https://${hostname}/favicon.ico`,
       order: 99,
     });
     seenIds.add(id);

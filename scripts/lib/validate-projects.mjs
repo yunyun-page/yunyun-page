@@ -1,6 +1,6 @@
 // 레지스트리 대조 등 CLI 전용 검증. 페이로드 스키마 검증은 shared/projects-schema.mjs에 위임한다.
 
-import { validateProjectsPayload } from '../../shared/projects-schema.mjs';
+import { isAllowedIconHostname, validateProjectsPayload } from '../../shared/projects-schema.mjs';
 
 const ALLOWED_STATUSES = new Set(['live', 'beta', 'coming_soon']);
 
@@ -29,7 +29,7 @@ function parseUrl(v) {
   }
 }
 
-function validateProjectFields(project, label, errors) {
+function validateProjectFields(project, label, errors, hubRootDomain) {
   if (!project || typeof project !== 'object') {
     errors.push(`${label}: 객체가 아닙니다.`);
     return;
@@ -55,9 +55,14 @@ function validateProjectFields(project, label, errors) {
   } else if (project.hostname && project.hostname !== url.hostname) {
     errors.push(`${label}.hostname(${project.hostname})이 url 호스트(${url.hostname})와 다릅니다.`);
   }
+  const expectedHostname = (project.hostname || url?.hostname || '').trim().toLowerCase();
   const icon = parseUrl(project.icon ?? '');
   if (!icon || icon.protocol !== 'https:') {
     errors.push(`${label}.icon이 https URL이 아닙니다: ${String(project.icon)}`);
+  } else if (icon.username || icon.password) {
+    errors.push(`${label}.icon에 인증 정보(username/password)를 포함할 수 없습니다: ${String(project.icon)}`);
+  } else if (expectedHostname && !isAllowedIconHostname(icon.hostname, expectedHostname, hubRootDomain)) {
+    errors.push(`${label}.icon 호스트(${icon.hostname})가 허용된 도메인(${expectedHostname})과 다릅니다.`);
   }
   if (project.tags !== undefined) {
     if (!Array.isArray(project.tags) || !project.tags.every(isNonEmptyString)) {
@@ -115,8 +120,9 @@ export function validateProjectsData({ registry, generated, requireLive = false 
     seenSourceIds.add(key);
   }
 
+  const hubRootDomain = parseUrl(generated?.hub?.url)?.hostname?.toLowerCase() || 'yunyun.page';
   for (const manual of registry.manualProjects ?? []) {
-    validateProjectFields(manual, `registry.manualProjects(${manual?.id ?? '?'})`, errors);
+    validateProjectFields(manual, `registry.manualProjects(${manual?.id ?? '?'})`, errors, hubRootDomain);
     if (manual?.id && seenSourceIds.has(manual.id)) {
       errors.push(`registry.manualProjects(${manual.id}): overrides와 id가 중복되어 동기화 시 누락됩니다.`);
     }

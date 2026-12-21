@@ -40,6 +40,34 @@ function parseUrl(v) {
   }
 }
 
+function normalizeHostname(hostname) {
+  return typeof hostname === 'string' ? hostname.trim().toLowerCase() : '';
+}
+
+function isSameOrSubdomain(host, rootDomain) {
+  return Boolean(rootDomain) && (host === rootDomain || host.endsWith(`.${rootDomain}`));
+}
+
+/**
+ * 아이콘 URL의 호스트가 대상 프로젝트 호스트 또는 허용된 허브 루트 도메인 범위인지 검사한다.
+ * expectedHostname이 rootDomain(또는 *.rootDomain) 하위이면 허브 루트/서브도메인 자산을 허용하고,
+ * 외부 도메인 수동 프로젝트는 자기 호스트만 허용한다.
+ */
+export function isAllowedIconHostname(iconHostname, expectedHostname, rootDomain) {
+  const iconHost = normalizeHostname(iconHostname);
+  const expectedHost = normalizeHostname(expectedHostname);
+  const rootHost = normalizeHostname(rootDomain);
+  if (!iconHost) return false;
+  if (expectedHost) {
+    if (iconHost === expectedHost) return true;
+    if (rootHost && isSameOrSubdomain(expectedHost, rootHost)) {
+      return isSameOrSubdomain(iconHost, rootHost);
+    }
+    return false;
+  }
+  return rootHost ? isSameOrSubdomain(iconHost, rootHost) : false;
+}
+
 export function validateProjectsPayload(payload, options = {}) {
   const allowEmpty = Boolean(options?.allowEmpty);
   const errors = [];
@@ -49,7 +77,9 @@ export function validateProjectsPayload(payload, options = {}) {
     return errors;
   }
   if (payload.schemaVersion !== 1) errors.push(`payload.schemaVersion이 1이 아닙니다: ${String(payload.schemaVersion)}`);
-  if (!parseUrl(payload.hub?.url)) errors.push('payload.hub.url이 올바른 URL이 아닙니다.');
+  const hubUrl = parseUrl(payload.hub?.url);
+  if (!hubUrl) errors.push('payload.hub.url이 올바른 URL이 아닙니다.');
+  const hubRootDomain = hubUrl?.hostname?.toLowerCase() || undefined;
   if (Number.isNaN(Date.parse(payload.updatedAt))) errors.push('payload.updatedAt이 올바른 날짜가 아닙니다.');
   if (!Array.isArray(payload.projects)) {
     errors.push('payload.projects가 배열이 아닙니다.');
@@ -95,9 +125,14 @@ export function validateProjectsPayload(payload, options = {}) {
     } else if (project.hostname && project.hostname !== url.hostname) {
       errors.push(`${label}.hostname(${project.hostname})이 url 호스트(${url.hostname})와 다릅니다.`);
     }
+    const expectedHostname = normalizeHostname(project.hostname || url?.hostname);
     const icon = parseUrl(project.icon ?? '');
     if (!icon || icon.protocol !== 'https:') {
       errors.push(`${label}.icon이 https URL이 아닙니다: ${String(project.icon)}`);
+    } else if (icon.username || icon.password) {
+      errors.push(`${label}.icon에 인증 정보(username/password)를 포함할 수 없습니다: ${String(project.icon)}`);
+    } else if (expectedHostname && !isAllowedIconHostname(icon.hostname, expectedHostname, hubRootDomain)) {
+      errors.push(`${label}.icon 호스트(${icon.hostname})가 허용된 도메인(${expectedHostname})과 다릅니다.`);
     }
     if (project.tags !== undefined && (!Array.isArray(project.tags) || !project.tags.every(isNonEmptyString))) {
       errors.push(`${label}.tags가 비어 있지 않은 문자열 배열이 아닙니다.`);

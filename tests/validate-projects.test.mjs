@@ -131,4 +131,42 @@ describe('validateProjectsPayload', () => {
     assert.ok(errors.some((e) => e.includes('updatedAt')));
     assert.ok(errors.some((e) => e.includes('hub.url')));
   });
+
+  test('icon은 https이며 허용된 호스트(프로젝트 호스트 또는 허브 루트 도메인)만 통과한다', () => {
+    const crossOrigin = validPayload();
+    crossOrigin.projects[0].icon = 'https://untrusted.example/canary-icon.png';
+    assert.ok(validateProjectsPayload(crossOrigin).some((e) => e.includes('.icon')));
+
+    const dataIcon = validPayload();
+    dataIcon.projects[0].icon = 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E';
+    assert.ok(validateProjectsPayload(dataIcon).some((e) => e.includes('.icon')));
+
+    const httpIcon = validPayload();
+    httpIcon.projects[0].icon = 'http://svc.yunyun.page/favicon.ico';
+    assert.ok(validateProjectsPayload(httpIcon).some((e) => e.includes('.icon')));
+
+    const credIcon = validPayload();
+    credIcon.projects[0].icon = 'https://user:pass@svc.yunyun.page/favicon.ico';
+    assert.ok(validateProjectsPayload(credIcon).some((e) => e.includes('.icon')));
+
+    const rootDomainIcon = validPayload();
+    rootDomainIcon.projects[0].icon = 'https://yunyun.page/favicon.svg';
+    assert.deepEqual(validateProjectsPayload(rootDomainIcon), []);
+
+    const hubSubdomainIcon = validPayload();
+    hubSubdomainIcon.projects[0].icon = 'https://assets.yunyun.page/svc.png';
+    assert.deepEqual(validateProjectsPayload(hubSubdomainIcon), []);
+
+    const manualExternal = validPayload();
+    manualExternal.projects[0].url = 'https://ext.example/app';
+    manualExternal.projects[0].hostname = 'ext.example';
+    manualExternal.projects[0].icon = 'https://ext.example/favicon.ico';
+    assert.deepEqual(validateProjectsPayload(manualExternal), []);
+
+    const manualExternalCrossOrigin = validPayload();
+    manualExternalCrossOrigin.projects[0].url = 'https://ext.example/app';
+    manualExternalCrossOrigin.projects[0].hostname = 'ext.example';
+    manualExternalCrossOrigin.projects[0].icon = 'https://other.example/favicon.ico';
+    assert.ok(validateProjectsPayload(manualExternalCrossOrigin).some((e) => e.includes('.icon')));
+  });
 });
