@@ -1,10 +1,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import {
   buildProjectsPayload,
   decodeHtmlEntities,
   extractMetaFromHtml,
   fetchAllDnsRecords,
+  fetchLiveSubdomainMeta,
   normalizeSiteTitle,
 } from '../scripts/lib/projects-sync.mjs';
 
@@ -211,5 +213,271 @@ describe('fetchAllDnsRecords', () => {
       fetchAllDnsRecords({ token: 't', zoneId: 'z', fetchImpl }),
       /HTTP 403/
     );
+  });
+});
+
+function makeHtmlResponse(html, { status = 200, headers = {} } = {}) {
+  const bytes = new TextEncoder().encode(html);
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: new Headers({ 'content-type': 'text/html; charset=utf-8', ...headers }),
+    body,
+  };
+}
+
+function makeRedirectResponse(location, status = 302) {
+  let cancelled = false;
+  const body = new ReadableStream({
+    cancel() {
+      cancelled = true;
+    },
+  });
+  return {
+    res: {
+      ok: false,
+      status,
+      headers: new Headers(location ? { location } : {}),
+      body,
+    },
+    wasCancelled: () => cancelled,
+  };
+}
+
+describe('fetchLiveSubdomainMeta', () => {
+  test('동일 호스트 https 경로 리다이렉트를 최대 3홉까지 허용하고 최종 URL 기준으로 아이콘을 해석한다', async () => {
+    const seen = [];
+    const fetchImpl = async (url, init) => {
+      assert.equal(init.redirect, 'manual');
+      seen.push(url);
+      if (url === 'https://sub.yunyun.page/') {
+        return makeRedirectResponse('/v1/', 301).res;
+      }
+      if (url === 'https://sub.yunyun.page/v1/') {
+        return makeRedirectResponse('ko/', 302).res;
+      }
+      if (url === 'https://sub.yunyun.page/v1/ko/') {
+        return makeRedirectResponse('https://sub.yunyun.page/v1/ko/home', 307).res;
+      }
+      if (url === 'https://sub.yunyun.page/v1/ko/home') {
+        return makeHtmlResponse(
+          '<title>서브 서비스 | YunYun</title><meta name="description" content="안전한 리다이렉트"><link rel="icon" href="icon.svg">'
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const meta = await fetchLiveSubdomainMeta('sub.yunyun.page', fetchImpl);
+    assert.deepEqual(seen, [
+      'https://sub.yunyun.page/',
+      'https://sub.yunyun.page/v1/',
+      'https://sub.yunyun.page/v1/ko/',
+      'https://sub.yunyun.page/v1/ko/home',
+    ]);
+    assert.equal(meta.title, '서브 서비스');
+    assert.equal(meta.description, '안전한 리다이렉트');
+    assert.equal(meta.icon, 'https://sub.yunyun.page/v1/ko/icon.svg');
+  });
+
+  test('리다이렉트가 3홉을 초과하면 거부한다', async () => {
+    let calls = 0;
+    const fetchImpl = async (url) => {
+      calls++;
+      return makeRedirectResponse(`/hop-${calls}`, 302).res;
+    };
+
+    const meta = await fetchLiveSubdomainMeta('sub.yunyun.page', fetchImpl);
+    assert.deepEqual(meta, {});
+    assert.equal(calls, 4);
+  });
+
+  test('http 프로토콜 다운그레이드, 루프백/IP 리터럴, 타 호스트·프로토콜 상대·비표준 포트 리다이렉트를 모두 거부한다', async () => {
+    const forbiddenLocations = [
+      'http://sub.yunyun.page/',
+      'http://127.0.0.1/',
+      'https://127.0.0.1/',
+      'https://[::1]/',
+      'https://evil.example/',
+      '//evil.example/path',
+      'https://sub.yunyun.page:8443/ko/',
+      'https://user:pass@sub.yunyun.page/ko/',
+    ];
+
+    for (const location of forbiddenLocations) {
+      let calls = 0;
+      const redirect = makeRedirectResponse(location, 302);
+      const fetchImpl = async () => {
+        calls++;
+        return redirect.res;
+      };
+      const meta = await fetchLiveSubdomainMeta('sub.yunyun.page', fetchImpl);
+      assert.deepEqual(meta, {}, `Location ${location} must be rejected`);
+      assert.equal(calls, 1, `Location ${location} must not be followed`);
+      assert.equal(redirect.wasCancelled(), true, `Redirect body for ${location} should be cancelled`);
+    }
+  });
+
+  test('대용량 스트리밍 HTML 응답을 65536바이트에서 중단하고 리더를 취소한다', async () => {
+    const prefix = '<title>스트림 테스트</title><meta name="description" content="초반 메타">';
+    const suffix = '<title>절대 읽히면 안됨</title>';
+    const chunkSize = 8192;
+    const totalChunks = 64; // 512 KiB
+    let chunksPulled = 0;
+    let streamCancelled = false;
+
+    const encoder = new TextEncoder();
+    const prefixBytes = encoder.encode(prefix);
+    const fillerChunk = new Uint8Array(chunkSize).fill(0x20); // spaces
+    const suffixBytes = encoder.encode(suffix);
+
+    const body = new ReadableStream({
+      pull(controller) {
+        if (chunksPulled === 0) {
+          chunksPulled++;
+          controller.enqueue(prefixBytes);
+          return;
+        }
+        if (chunksPulled <= totalChunks) {
+          chunksPulled++;
+          controller.enqueue(fillerChunk);
+          return;
+        }
+        controller.enqueue(suffixBytes);
+        controller.close();
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+
+    const fetchImpl = async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+      body,
+    });
+
+    const meta = await fetchLiveSubdomainMeta('sub.yunyun.page', fetchImpl);
+    assert.equal(meta.title, '스트림 테스트');
+    assert.equal(meta.description, '초반 메타');
+    assert.equal(streamCancelled, true);
+    assert.ok(chunksPulled <= 10, `Expected <= 10 chunks pulled, got ${chunksPulled}`);
+  });
+
+  test('Content-Length가 안전 상한을 초과하거나 res.body가 없으면 안전하게 빈 객체를 반환한다', async () => {
+    let cancelled = false;
+    const hugeBody = new ReadableStream({
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const hugeMeta = await fetchLiveSubdomainMeta('sub.yunyun.page', async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({
+        'content-type': 'text/html',
+        'content-length': String(10 * 1024 * 1024),
+      }),
+      body: hugeBody,
+    }));
+    assert.deepEqual(hugeMeta, {});
+    assert.equal(cancelled, true);
+
+    const noBodyMeta = await fetchLiveSubdomainMeta('sub.yunyun.page', async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'text/html' }),
+      body: null,
+    }));
+    assert.deepEqual(noBodyMeta, {});
+  });
+
+  test('로컬 HTTP 서버 검증: 127.0.0.1 302 리다이렉트 차단 및 2 MiB 스트림 조기 중단', async () => {
+    let internalHits = 0;
+    const internalServer = createServer((req, res) => {
+      internalHits++;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<title>INTERNAL_CANARY_TITLE</title><meta name="description" content="INTERNAL_CANARY_DESC">');
+    });
+
+    await new Promise((resolve) => internalServer.listen(0, '127.0.0.1', resolve));
+    const internalPort = internalServer.address().port;
+
+    const redirectorServer = createServer((req, res) => {
+      res.writeHead(302, { location: `http://127.0.0.1:${internalPort}/secret` });
+      res.end();
+    });
+
+    await new Promise((resolve) => redirectorServer.listen(0, '127.0.0.1', resolve));
+    const redirectorPort = redirectorServer.address().port;
+
+    let largeBytesSent = 0;
+    const largeServer = createServer((req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      const head = Buffer.from('<title>대용량 페이지</title><meta name="description" content="정상 메타">');
+      res.write(head);
+      largeBytesSent += head.byteLength;
+
+      const chunk = Buffer.alloc(16384, 0x61); // 16 KiB 'a'
+      const totalTarget = 2 * 1024 * 1024;
+      let stopped = false;
+
+      const writeNext = () => {
+        if (stopped || res.destroyed || res.writableEnded) return;
+        if (largeBytesSent >= totalTarget) {
+          res.end('</html>');
+          return;
+        }
+        const ok = res.write(chunk);
+        largeBytesSent += chunk.byteLength;
+        if (ok) {
+          setImmediate(writeNext);
+        } else {
+          res.once('drain', writeNext);
+        }
+      };
+
+      req.on('close', () => {
+        stopped = true;
+      });
+      res.on('close', () => {
+        stopped = true;
+      });
+      setImmediate(writeNext);
+    });
+
+    await new Promise((resolve) => largeServer.listen(0, '127.0.0.1', resolve));
+    const largePort = largeServer.address().port;
+
+    try {
+      const ssrfFetchImpl = (input, init) =>
+        String(input) === 'https://sub.yunyun.page/'
+          ? fetch(`http://127.0.0.1:${redirectorPort}/`, init)
+          : fetch(input, init);
+      const ssrfMeta = await fetchLiveSubdomainMeta('sub.yunyun.page', ssrfFetchImpl);
+      assert.equal(internalHits, 0);
+      assert.equal(ssrfMeta.title, undefined);
+
+      const largeFetchImpl = (input, init) =>
+        String(input) === 'https://sub.yunyun.page/'
+          ? fetch(`http://127.0.0.1:${largePort}/`, init)
+          : fetch(input, init);
+      const largeMeta = await fetchLiveSubdomainMeta('sub.yunyun.page', largeFetchImpl);
+      assert.equal(largeMeta.title, '대용량 페이지');
+      assert.equal(largeMeta.description, '정상 메타');
+      assert.ok(largeBytesSent < 262144, `Expected largeBytesSent < 262144, got ${largeBytesSent}`);
+    } finally {
+      await Promise.all([
+        new Promise((resolve) => internalServer.close(resolve)),
+        new Promise((resolve) => redirectorServer.close(resolve)),
+        new Promise((resolve) => largeServer.close(resolve)),
+      ]);
+    }
   });
 });

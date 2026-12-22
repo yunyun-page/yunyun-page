@@ -1,5 +1,11 @@
 // 프로젝트 동기화 코어.
 // scripts/sync-projects.mjs(CLI)가 사용하며 구현을 단일화한다.
+import { isIP } from 'node:net';
+
+const MAX_REDIRECTS = 3;
+const MAX_HTML_BYTES = 65536;
+const MAX_CONTENT_LENGTH_BYTES = 5 * 1024 * 1024;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 export function decodeHtmlEntities(input) {
   return String(input)
@@ -120,25 +126,139 @@ export function extractMetaFromHtml(html, baseUrl) {
   return { title, description, icon };
 }
 
+function isIpLiteral(hostname) {
+  const normalized = hostname.startsWith('[') && hostname.endsWith(']')
+    ? hostname.slice(1, -1)
+    : hostname;
+  return isIP(normalized) !== 0;
+}
+
+function isAllowedSubdomainUrl(parsedUrl, expectedHostname) {
+  return (
+    parsedUrl.protocol === 'https:' &&
+    parsedUrl.hostname.toLowerCase() === expectedHostname &&
+    parsedUrl.port === '' &&
+    parsedUrl.username === '' &&
+    parsedUrl.password === '' &&
+    !isIpLiteral(parsedUrl.hostname)
+  );
+}
+
+async function cancelResponseBody(res) {
+  try {
+    await res?.body?.cancel?.();
+  } catch {
+    // 이미 닫혔거나 오류 상태인 스트림의 취소 실패는 무시한다.
+  }
+}
+
+async function readBodyWithByteLimit(body, maxBytes) {
+  if (!body || typeof body.getReader !== 'function') return null;
+  const reader = body.getReader();
+  const decoder = new TextDecoder('utf-8', { fatal: false });
+  let html = '';
+  let bytesRead = 0;
+  try {
+    while (bytesRead < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = maxBytes - bytesRead;
+      const chunk = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      bytesRead += chunk.byteLength;
+      html += decoder.decode(chunk, { stream: true });
+      if (bytesRead >= maxBytes) break;
+    }
+    html += decoder.decode();
+    return html;
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // 이미 종료된 리더의 cancel 오류는 무시한다.
+    }
+    try {
+      reader.releaseLock();
+    } catch {
+      // 락 해제 오류는 무시한다.
+    }
+  }
+}
+
 export async function fetchLiveSubdomainMeta(hostname, fetchImpl = fetch) {
-  const url = `https://${hostname}/`;
+  let initialUrl;
+  try {
+    initialUrl = new URL(`https://${hostname}/`);
+  } catch {
+    return {};
+  }
+  const expectedHostname = initialUrl.hostname.toLowerCase();
+  if (
+    !expectedHostname ||
+    initialUrl.pathname !== '/' ||
+    initialUrl.search !== '' ||
+    initialUrl.hash !== '' ||
+    !isAllowedSubdomainUrl(initialUrl, expectedHostname)
+  ) {
+    return {};
+  }
+
+  let currentUrl = initialUrl.href;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetchImpl(url, {
-      method: 'GET',
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: {
-        'User-Agent': 'YunYun-Hub-Sync/1.0 (+https://yunyun.page)',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-    });
-    if (!res.ok) return {};
-    const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('text/html')) return {};
-    const html = (await res.text()).slice(0, 65536);
-    return extractMetaFromHtml(html, url);
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const res = await fetchImpl(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'YunYun-Hub-Sync/1.0 (+https://yunyun.page)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+      });
+
+      if (REDIRECT_STATUSES.has(res.status)) {
+        await cancelResponseBody(res);
+        if (hop === MAX_REDIRECTS) return {};
+        const location = res.headers?.get?.('location');
+        if (!location) return {};
+        let nextUrl;
+        try {
+          nextUrl = new URL(location, currentUrl);
+        } catch {
+          return {};
+        }
+        if (!isAllowedSubdomainUrl(nextUrl, expectedHostname)) {
+          return {};
+        }
+        currentUrl = nextUrl.href;
+        continue;
+      }
+
+      if (!res.ok) {
+        await cancelResponseBody(res);
+        return {};
+      }
+      const contentType = res.headers?.get?.('content-type') || '';
+      if (!contentType.includes('text/html')) {
+        await cancelResponseBody(res);
+        return {};
+      }
+      const contentLengthHeader = res.headers?.get?.('content-length');
+      if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== '') {
+        const contentLength = Number(contentLengthHeader);
+        if (Number.isFinite(contentLength) && contentLength > MAX_CONTENT_LENGTH_BYTES) {
+          await cancelResponseBody(res);
+          return {};
+        }
+      }
+
+      const html = await readBodyWithByteLimit(res.body, MAX_HTML_BYTES);
+      if (html === null) return {};
+      return extractMetaFromHtml(html, currentUrl);
+    }
+    return {};
   } catch {
     return {};
   } finally {
