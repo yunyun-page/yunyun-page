@@ -28,7 +28,7 @@
     "@astrojs/check": "^0.9.12",
     "@cloudflare/workers-types": "^5.20261125.1",
     "cf": "^1.0.0-rc.4",
-    "jsdom": "^26.1.0",
+    "jsdom": "^31.3.0",
     "sharp": "0.35.5",
     "typescript": "^6.0.3",
     "wrangler": "^4.168.0"
