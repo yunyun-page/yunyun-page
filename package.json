@@ -13,9 +13,10 @@
     "sync:projects": "node scripts/sync-projects.mjs",
     "assets:brand": "node scripts/generate-brand-assets.mjs",
     "test": "node --test",
+    "test:e2e": "playwright test",
     "validate:data": "node scripts/validate-projects.mjs",
     "validate:build": "node scripts/validate-build.mjs",
-    "verify": "npm run check && npm run check:worker && npm test && npm run validate:data && npm run build && npm run validate:build",
+    "verify": "npm run check && npm run check:worker && npm test && npm run validate:data && npm run build && npm run validate:build && npm run test:e2e",
     "deploy": "npm run sync:projects && npm run verify && wrangler deploy"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@cloudflare/workers-types": "^5.20261125.1",
+    "@playwright/test": "^1.66.1",
     "cf": "^1.0.0-rc.4",
     "jsdom": "^31.3.0",
     "sharp": "0.35.5",

@@ -56,6 +56,14 @@ jobs:
       - name: Validate build output (CSP/SEO/No-JS)
         run: npm run validate:build
 
+      # A5 E2E 게이트: wrangler dev(Static Assets + Worker 바인딩)로 핵심 흐름·성능 예산을 검증한다.
+      # 배포 전 마지막 관문이며, 실패 시 배포가 중단된다.
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright E2E (core flows + perf budget)
+        run: npm run test:e2e
+
       - name: Deploy to Cloudflare Workers
         if: github.event_name != 'pull_request'
         run: npx wrangler deploy
