@@ -19,6 +19,11 @@
     "verify": "npm run check && npm run check:worker && npm test && npm run validate:data && npm run build && npm run validate:build && npm run test:e2e",
     "deploy": "npm run sync:projects && npm run verify && wrangler deploy"
   },
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.2"
+  },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.6",
     "@tailwindcss/vite": "^4.3.5",
