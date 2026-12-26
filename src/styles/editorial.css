@@ -416,6 +416,14 @@ body.editorial-hub #main-content {
   gap: 0.625rem;
 }
 
+/* A1: 모바일 전체 목록(pageSize=Infinity, 수십~수백 카드)의 초기 렌더·레이아웃 비용을 절감한다.
+   화면 밖 카드는 렌더/페인트를 건너뛰고(힌트 높이로 스크롤바 안정화), 뷰포트 진입 시 실측 높이로 치환된다.
+   hidden 카드는 display:none이라 영향 없음. 힌트 156px는 JS의 CARD_MIN_HEIGHT와 동일 값. */
+.ed-index .ed-row-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 156px;
+}
+
 @media (min-width: 768px) {
   .ed-index {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -167,7 +167,14 @@ function click(selector) {
 }
 
 function names() {
-  return [...document.querySelectorAll('.ed-row-name')].map((el) => el.textContent);
+  // A1(hidden 토글) 이후 필터/페이지에서 제외된 카드도 DOM에 남으므로 가시 항목만 평가한다.
+  return [...document.querySelectorAll('.ed-row-item')]
+    .filter((el) => !el.hidden)
+    .map((el) => el.querySelector('.ed-row-name')?.textContent);
+}
+
+function visibleItemCount() {
+  return [...document.querySelectorAll('.ed-row-item')].filter((el) => !el.hidden).length;
 }
 
 beforeEach(() => {
@@ -204,13 +211,13 @@ describe('editorial-hub core interactions', () => {
 
     input.value = 'zzz-no-match';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
-    assert.equal(document.querySelectorAll('.ed-row-item').length, 0);
+    assert.equal(visibleItemCount(), 0);
     assert.equal(document.getElementById('ed-empty-state').hidden, false);
     assert.equal(document.getElementById('ed-pagination').hidden, true);
 
     click('#ed-empty-reset');
     assert.equal(input.value, '');
-    assert.equal(document.querySelectorAll('.ed-row-item').length, 4);
+    assert.equal(visibleItemCount(), 4);
     assert.equal(document.getElementById('ed-empty-state').hidden, true);
   });
 
@@ -220,7 +227,7 @@ describe('editorial-hub core interactions', () => {
     assert.deepEqual(names(), ['진짜 피부과 찾기']);
     assert.equal(document.querySelector('[data-category="생활"]').getAttribute('aria-pressed'), 'true');
     click('[data-category=""]');
-    assert.equal(names().length, 4);
+    assert.equal(visibleItemCount(), 4);
   });
 
   test('KO/EN 전환이 제목·카드명·placeholder를 갱신한다', async () => {
@@ -245,7 +252,7 @@ describe('editorial-hub core interactions', () => {
     window.dispatchEvent(new window.Event('resize'));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    assert.equal(document.querySelectorAll('.ed-row-item').length, 2);
+    assert.equal(visibleItemCount(), 2);
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
     assert.equal(document.querySelector('[data-action="prev-page"]').disabled, true);
     assert.equal(document.querySelector('[data-action="next-page"]').disabled, false);
@@ -254,7 +261,7 @@ describe('editorial-hub core interactions', () => {
     assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
     assert.equal(document.querySelector('[data-action="prev-page"]').disabled, false);
     assert.equal(document.querySelector('[data-action="next-page"]').disabled, true);
-    assert.equal(document.querySelectorAll('.ed-row-item').length, 2);
+    assert.equal(visibleItemCount(), 2);
 
     click('[data-action="prev-page"]');
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
@@ -337,5 +344,66 @@ describe('editorial-hub core interactions', () => {
     list.dispatchEvent(wheelEvent);
     assert.equal(wheelEvent.defaultPrevented, false);
     assert.equal(names().length, 4);
+  });
+
+  test('A2: 검색·카테고리·언어 상태가 URL 쿼리로 직렬화되고 초기 로드에서 복원된다', async () => {
+    // 1) 상태 변경 → URL 반영
+    await loadHub();
+    const input = document.getElementById('ed-search-input');
+    input.value = '피드';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    click('[data-action="set-lang"][data-lang="en"]');
+    let params = new URLSearchParams(dom.window.location.search);
+    assert.equal(params.get('q'), '피드');
+    assert.equal(params.get('lang'), 'en');
+    assert.equal(params.get('cat'), null);
+
+    click('[data-category="게임"]');
+    params = new URLSearchParams(dom.window.location.search);
+    assert.equal(params.get('cat'), '게임');
+
+    // 2) URL 초기 상태 복원(공유 링크 시나리오) — 검색어 단독 상태로 복원한다.
+    // (q=피드 & cat=게임 교차 필터는 매칭 0개 — 두 조건은 AND라 동시 만족 항목이 없음)
+    const encodedQuery = encodeURIComponent('피드');
+    dom.window.close();
+    installDom(375);
+    dom.window.history.replaceState(null, '', `/?q=${encodedQuery}&lang=en`);
+    // 초기 스니펫이 실행된 뒤의 documentElement.lang을 URL 상태로 덮어쓰는지 확인.
+    assert.equal(document.getElementById('ed-search-input').value, '');
+    await loadHub();
+    assert.equal(document.documentElement.lang, 'en');
+    assert.equal(document.getElementById('ed-search-input').value, '피드');
+    assert.deepEqual(names(), ['FeedLog']);
+
+    // 3) 카테고리 상태 복원(공유 링크 시나리오 2) — 검색어 없이 cat만.
+    const encodedCategory = encodeURIComponent('게임');
+    dom.window.close();
+    installDom(375);
+    dom.window.history.replaceState(null, '', `/?cat=${encodedCategory}`);
+    await loadHub();
+    assert.equal(
+      document.querySelector('[data-category="게임"]').getAttribute('aria-pressed'),
+      'true'
+    );
+    assert.deepEqual(names(), ['일요일 요정']);
+  });
+
+  test('A2: popstate(뒤로가기)로 필터 상태를 복원한다', async () => {
+    await loadHub();
+    const input = document.getElementById('ed-search-input');
+    input.value = '피드';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.deepEqual(names(), ['피드로그']);
+
+    // 사용자가 필터를 지운 상태로 가정(빈 q)
+    input.value = '';
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(names().length, 4);
+
+    // 뒤로가기: 이전 URL(q=피드)로 복원
+    dom.window.history.replaceState(null, '', '/?q=%ED%94%BC%EB%93%9C');
+    dom.window.dispatchEvent(new dom.window.Event('popstate'));
+    assert.equal(document.getElementById('ed-search-input').value, '피드');
+    assert.deepEqual(names(), ['피드로그']);
   });
 });

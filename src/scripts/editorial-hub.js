@@ -5,6 +5,7 @@ import {
   resolveLocalizedPair,
   visibleServices,
 } from './neural-hub/adapter.js';
+import { createListRenderer } from './list-renderer.js';
 
 const PREFS_KEY = 'yunyun_hub_prefs_v1';
 
@@ -98,6 +99,57 @@ const CARD_MIN_HEIGHT = 156;
 const GRID_GAP = 12;
 const PAGINATION_RESERVE = 64;
 
+const WHEEL_THRESHOLD = 40;
+const WHEEL_COOLDOWN_MS = 380;
+const WHEEL_RESET_MS = 140;
+const TOUCH_SWIPE_THRESHOLD = 48;
+const TOUCH_SWIPE_MAX_MS = 600;
+
+/* --- A2: URL 상태 직렬화 (공유 링크·새로고침 복원) --- */
+const URL_PARAM_KEYS = { query: 'q', category: 'cat', lang: 'lang' };
+const URL_STATE_MAX_LENGTH = 200;
+
+function readUrlState() {
+  let params;
+  try {
+    params = new URLSearchParams(window.location.search);
+  } catch {
+    return null;
+  }
+  const urlState = {};
+  const q = params.get(URL_PARAM_KEYS.query);
+  if (q) urlState.query = q.slice(0, URL_STATE_MAX_LENGTH);
+  const category = params.get(URL_PARAM_KEYS.category);
+  if (category) urlState.category = category.slice(0, 120);
+  const lang = params.get(URL_PARAM_KEYS.lang);
+  if (lang === 'ko' || lang === 'en') urlState.lang = lang;
+  return urlState;
+}
+
+function writeUrlState({ lang, category, query }) {
+  let url;
+  try {
+    url = new URL(window.location.href);
+  } catch {
+    return;
+  }
+  const next = new URLSearchParams(url.search);
+  const setOrDelete = (key, value) => {
+    if (value) next.set(key, value);
+    else next.delete(key);
+  };
+  setOrDelete(URL_PARAM_KEYS.query, query.trim() ? query : '');
+  setOrDelete(URL_PARAM_KEYS.category, category || '');
+  setOrDelete(URL_PARAM_KEYS.lang, lang !== 'ko' ? lang : '');
+  const search = next.toString();
+  const nextUrl = `${url.pathname}${search ? `?${search}` : ''}${url.hash}`;
+  try {
+    window.history.replaceState(window.history.state, '', nextUrl);
+  } catch {
+    // replaceState 불가 환경(file:// 등)에서는 조용히 건너뛴다.
+  }
+}
+
 const state = {
   lang: document.documentElement.lang === 'en' ? 'en' : 'ko',
   category: null,
@@ -106,6 +158,14 @@ const state = {
   pageSize: 8,
   syncing: false,
 };
+
+// A2: 초기 로드 시 URL 상태를 최우선으로 복원한다(localStorage 언어 선호보다 우선).
+const initialUrlState = readUrlState();
+if (initialUrlState) {
+  if (initialUrlState.lang) state.lang = initialUrlState.lang;
+  if (initialUrlState.category !== undefined) state.category = initialUrlState.category;
+  if (initialUrlState.query !== undefined) state.query = initialUrlState.query;
+}
 
 function computeAdaptivePageSize() {
   if (window.innerWidth < 768) {
@@ -124,6 +184,7 @@ function computeAdaptivePageSize() {
   let cardHeight = CARD_MIN_HEIGHT;
   const items = document.querySelectorAll('#ed-service-list .ed-row-item');
   for (const item of items) {
+    if (item.hidden) continue;
     const h = item.getBoundingClientRect().height;
     if (h > cardHeight) cardHeight = Math.ceil(h);
   }
@@ -181,9 +242,7 @@ function renderHeaderAndHero() {
   if (brandTitle) brandTitle.textContent = t.brandTitle;
 
   const heroTitle = document.getElementById('ed-hero-title');
-  if (heroTitle) {
-    heroTitle.innerHTML = t.heroTitle.split('\n').map(escapeHtml).join('<br />');
-  }
+  if (heroTitle) heroTitle.textContent = t.heroTitle;
 
   const heroDesc = document.getElementById('ed-hero-desc');
   if (heroDesc) heroDesc.textContent = t.heroDesc(SERVICES.length);
@@ -277,69 +336,62 @@ function renderCategoryChips() {
   container.innerHTML = chips.join('');
 }
 
-const WHEEL_THRESHOLD = 40;
-const WHEEL_COOLDOWN_MS = 380;
-const WHEEL_RESET_MS = 140;
-const TOUCH_SWIPE_THRESHOLD = 48;
-const TOUCH_SWIPE_MAX_MS = 600;
+/* --- A1: 목록 렌더러 — 초기 1회 DOM 구축 후 hidden 토글만으로 전환 --- */
+const listEl = document.getElementById('ed-service-list');
+const emptyEl = document.getElementById('ed-empty-state');
+const paginationEl = document.getElementById('ed-pagination');
+const listRenderer = listEl ? createListRenderer({ listEl, emptyEl }) : null;
 
-function getTotalPages() {
-  if (!Number.isFinite(state.pageSize)) return 1;
-  const filteredCount = visibleServices(SERVICES, {
-    categoryKey: state.category,
-    query: state.query,
-  }).length;
-  if (filteredCount === 0) return 1;
-  const pageSize = Math.max(1, state.pageSize);
-  return Math.max(1, Math.ceil(filteredCount / pageSize));
-}
-
-function goToPage(nextPage) {
-  const totalPages = getTotalPages();
-  const targetPage = Math.max(1, Math.min(totalPages, nextPage));
-  if (targetPage === state.page) return false;
-  const direction = targetPage > state.page ? 'next' : 'prev';
-  state.page = targetPage;
-  renderServiceList(true, direction);
-  return true;
-}
-
-function normalizeWheelDelta(delta, deltaMode) {
-  if (deltaMode === 1) return delta * 32;
-  if (deltaMode === 2) return delta * 320;
-  return delta;
-}
-
-function canScrollListInternally(listEl, direction) {
-  if (!listEl || listEl.scrollHeight <= listEl.clientHeight + 1) return false;
-  if (direction > 0) return listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 1;
-  return listEl.scrollTop > 1;
-}
-
-function renderServiceList(allowShrink = true, pageDirection = null) {
-  const listEl = document.getElementById('ed-service-list');
-  const emptyEl = document.getElementById('ed-empty-state');
-  const paginationEl = document.getElementById('ed-pagination');
-  if (!listEl || !emptyEl) return;
-
+// 서비스 데이터 → 렌더러 표시 모델(초기 구축과 부분 갱신에서 재사용).
+function toDisplay(svc) {
   const t = I18N[state.lang];
+  const name = svc.name?.[state.lang] || svc.name?.ko || svc.id;
+  const desc = svc.description?.[state.lang] || svc.description?.ko || '';
+  const cat = svc.category?.[state.lang] || svc.category?.ko || '';
+  const statusLabel = svc.status?.[state.lang] || svc.status?.ko || '';
+  const iconHtml = svc.iconUrl
+    ? `<img src="${escapeHtml(svc.iconUrl)}" alt="" width="24" height="24" loading="lazy" decoding="async" data-fallback-icon="${escapeHtml(svc.id)}" />`
+    : svc.iconSvg || '';
+  return {
+    id: svc.id,
+    name,
+    desc,
+    cat,
+    statusLabel,
+    statusTone: svc.statusTone || 'active',
+    domain: svc.domain,
+    url: svc.url,
+    iconUrl: svc.iconUrl || '',
+    iconSvg: svc.iconSvg || '',
+    iconHtml,
+    openLabel: t.openLabel,
+  };
+}
+
+function renderServiceList() {
+  if (!listRenderer) return;
+  const t = I18N[state.lang];
+
   const filtered = visibleServices(SERVICES, {
     categoryKey: state.category,
     query: state.query,
   });
 
+  // 신규/삭제된 서비스를 노드 집합에 먼저 반영한다(라이브 동기화 대응).
+  listRenderer.ensureNodes(SERVICES.map(toDisplay));
+  listRenderer.pruneNodes(SERVICES.map((s) => s.id));
+
   if (filtered.length === 0) {
-    listEl.innerHTML = '';
-    emptyEl.hidden = false;
-    if (paginationEl) paginationEl.hidden = true;
-    const emptyMsg = document.getElementById('ed-empty-msg');
-    const emptyBtn = document.getElementById('ed-empty-reset');
-    if (emptyMsg) emptyMsg.textContent = t.emptyTitle;
-    if (emptyBtn) emptyBtn.textContent = t.emptyReset;
+    listRenderer.applyVisible([]);
+    listRenderer.setEmpty({ visible: false, title: t.emptyTitle, reset: t.emptyReset });
+    if (paginationEl) {
+      paginationEl.hidden = true;
+      paginationEl.innerHTML = '';
+    }
     return;
   }
+  listRenderer.setEmpty({ visible: true });
 
-  emptyEl.hidden = true;
   const pageSize = Number.isFinite(state.pageSize) ? Math.max(1, state.pageSize) : filtered.length;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   if (state.page > totalPages) state.page = totalPages;
@@ -348,48 +400,10 @@ function renderServiceList(allowShrink = true, pageDirection = null) {
   const start = (state.page - 1) * pageSize;
   const pageItems = filtered.slice(start, start + pageSize);
 
-  listEl.innerHTML = pageItems
-    .map((svc) => {
-      const name = svc.name?.[state.lang] || svc.name?.ko || svc.id;
-      const desc = svc.description?.[state.lang] || svc.description?.ko || '';
-      const cat = svc.category?.[state.lang] || svc.category?.ko || '';
-      const statusLabel = svc.status?.[state.lang] || svc.status?.ko || '';
-      const iconHtml = svc.iconUrl
-        ? `<img src="${escapeHtml(svc.iconUrl)}" alt="" width="24" height="24" loading="lazy" decoding="async" data-fallback-icon="${escapeHtml(svc.id)}" />`
-        : svc.iconSvg || '';
-
-      return `
-        <li class="ed-row-item">
-          <a href="${escapeHtml(svc.url)}" target="_blank" rel="noopener noreferrer" class="ed-row-link">
-            <div class="ed-row-top">
-              <div class="ed-row-identity">
-                <div class="ed-row-icon" aria-hidden="true">${iconHtml}</div>
-                <div class="ed-row-name-wrap">
-                  <h2 class="ed-row-name">${escapeHtml(name)}</h2>
-                  <span class="ed-row-domain">${escapeHtml(svc.domain)}</span>
-                </div>
-              </div>
-              <span class="ed-row-action">
-                <span class="ed-status-dot" data-status="${escapeHtml(svc.statusTone || 'active')}" title="${escapeHtml(statusLabel)}" role="img" aria-label="${escapeHtml(statusLabel)}"></span>
-                <span>${escapeHtml(t.openLabel)} <span class="ed-row-arrow" aria-hidden="true">↗</span></span>
-              </span>
-            </div>
-            <p class="ed-row-desc">${escapeHtml(desc)}</p>
-            <div class="ed-row-meta">
-              <span class="ed-row-cat">${escapeHtml(cat)}</span>
-            </div>
-          </a>
-        </li>
-      `;
-    })
-    .join('');
-
-  if (pageDirection === 'next' || pageDirection === 'prev') {
-    listEl.scrollTop = 0;
-    listEl.classList.remove('is-page-next', 'is-page-prev');
-    void listEl.offsetWidth;
-    listEl.classList.add(pageDirection === 'next' ? 'is-page-next' : 'is-page-prev');
-  }
+  // hidden 토글: 페이지에 포함된 항목만 표시한다(모바일은 pageSize가 Infinity라 전체 표시).
+  listRenderer.applyVisible(pageItems.map((svc) => svc.id));
+  // 가시/숨김 관계없이 전체 카드 텍스트를 갱신해 언어 전환 누락을 막는다.
+  listRenderer.updateNodeContent(filtered.map(toDisplay));
 
   if (paginationEl) {
     const activeEl = document.activeElement;
@@ -421,37 +435,50 @@ function renderServiceList(allowShrink = true, pageDirection = null) {
       }
     }
   }
-
-  // Bind image error fallback without inline handlers
-  listEl.querySelectorAll('img[data-fallback-icon]').forEach((img) => {
-    img.addEventListener(
-      'error',
-      () => {
-        const svc = SERVICES.find((s) => s.id === img.dataset.fallbackIcon);
-        const parent = img.parentElement;
-        if (parent && svc?.iconSvg) {
-          parent.innerHTML = svc.iconSvg;
-        }
-      },
-      { once: true }
-    );
-  });
-
-  // Post-render overflow guard on desktop: shrink by 1 row (2 cards) if cards still overflow section
-  if (allowShrink && window.innerWidth >= 768 && Number.isFinite(state.pageSize) && state.pageSize > 2) {
-    const section = document.querySelector('.ed-directory-section');
-    if (section && section.scrollHeight > section.clientHeight + 1) {
-      state.pageSize = Math.max(2, state.pageSize - 2);
-      renderServiceList(false);
-    }
-  }
 }
 
 function renderAll() {
   renderHeaderAndHero();
   renderCategoryChips();
   renderServiceList();
+  // A2: 상태 변경을 URL에 반영(공유 링크·새로고침 복원).
+  writeUrlState(state);
 }
+
+function getTotalPages() {
+  if (!Number.isFinite(state.pageSize)) return 1;
+  const filteredCount = visibleServices(SERVICES, {
+    categoryKey: state.category,
+    query: state.query,
+  }).length;
+  if (filteredCount === 0) return 1;
+  const pageSize = Math.max(1, state.pageSize);
+  return Math.max(1, Math.ceil(filteredCount / pageSize));
+}
+
+function goToPage(nextPage) {
+  const totalPages = getTotalPages();
+  const targetPage = Math.max(1, Math.min(totalPages, nextPage));
+  if (targetPage === state.page) return false;
+  state.page = targetPage;
+  renderServiceList();
+  return true;
+}
+
+function normalizeWheelDelta(delta, deltaMode) {
+  if (deltaMode === 1) return delta * 32;
+  if (deltaMode === 2) return delta * 320;
+  return delta;
+}
+
+function canScrollListInternally(listNode, direction) {
+  if (!listNode || listNode.scrollHeight <= listNode.clientHeight + 1) return false;
+  if (direction > 0) return listNode.scrollTop + listNode.clientHeight < listNode.scrollHeight - 1;
+  return listNode.scrollTop > 1;
+}
+
+/* --- Live Sync --- */
+let lastAutoSyncAt = 0;
 
 function cacheBustIconUrl(url, bustToken) {
   if (!url || !bustToken) return url;
@@ -464,8 +491,6 @@ function cacheBustIconUrl(url, bustToken) {
   }
 }
 
-/* --- Live Sync --- */
-let lastAutoSyncAt = 0;
 async function refreshServices(options = {}) {
   if (state.syncing) return;
   const silent = Boolean(options.silent);
@@ -548,8 +573,7 @@ document.addEventListener('click', (event) => {
   if (target.dataset.category !== undefined) {
     state.category = target.dataset.category || null;
     state.page = 1;
-    renderCategoryChips();
-    renderServiceList();
+    renderAll();
     return;
   }
 
@@ -577,8 +601,7 @@ document.addEventListener('click', (event) => {
     state.page = 1;
     const input = document.getElementById('ed-search-input');
     if (input) input.value = '';
-    renderCategoryChips();
-    renderServiceList();
+    renderAll();
   } else if (action === 'copy-email') {
     const email = target.dataset.email || BIZ.email;
     if (!email) return;
@@ -602,9 +625,37 @@ if (searchInput) {
   searchInput.addEventListener('input', (event) => {
     state.query = event.target.value;
     state.page = 1;
-    renderServiceList();
+    renderAll();
   });
 }
+
+// A2: 브라우저 뒤로가기/앞으로가기(popstate)로 URL 상태를 복원한다.
+window.addEventListener('popstate', () => {
+  const urlState = readUrlState();
+  if (!urlState) return;
+  let changed = false;
+  if (urlState.lang && urlState.lang !== state.lang) {
+    state.lang = urlState.lang;
+    saveLangPref(state.lang);
+    changed = true;
+  }
+  const category = urlState.category ?? null;
+  if (category !== state.category) {
+    state.category = category;
+    changed = true;
+  }
+  const query = urlState.query ?? '';
+  if (query !== state.query) {
+    state.query = query;
+    const input = document.getElementById('ed-search-input');
+    if (input) input.value = query;
+    changed = true;
+  }
+  if (changed) {
+    state.page = 1;
+    renderAll();
+  }
+});
 
 document.addEventListener('keydown', (event) => {
   const input = document.getElementById('ed-search-input');
@@ -617,7 +668,7 @@ document.addEventListener('keydown', (event) => {
       state.query = '';
       state.page = 1;
       input.value = '';
-      renderServiceList();
+      renderAll();
     } else {
       input.blur();
     }
@@ -782,6 +833,11 @@ window.addEventListener('resize', () => {
 });
 
 // Initial hydration
+// A2: URL에서 복원한 검색어를 input에도 반영한다(popstate 경로는 applyStateFromUrl에서 처리).
+if (state.query) {
+  const initialInput = document.getElementById('ed-search-input');
+  if (initialInput) initialInput.value = state.query;
+}
 state.pageSize = computeAdaptivePageSize();
 renderAll();
 document.fonts?.ready?.then(syncAdaptivePageSize);
