@@ -40,6 +40,42 @@ jobs:
       - name: Verify live DNS sync succeeded
         run: npm run validate:data -- --live
 
+      # A4 fail-visible: 데이터 파이프라인이 "조용히 죽는" 것을 막는다.
+      # - validate:data --live 실패 시 즉시 non-zero 종료(아래 단계들이 건너뛰어져 워크플로 실패로 기록됨).
+      # - 워크플로 실패는 GitHub이 저장소 Watcher/커미터에게 기본 이메일 알림을 발송한다(별도 시크릿 불필요).
+      # - 성공 시에도 동기화 결과 요약을 Step Summary에 남겨 커밋 부재 상황을 파악 가능하게 한다.
+      - name: Report sync summary
+        if: always()
+        run: |
+          node -e "
+          const fs = require('fs');
+          const path = 'src/data/projects.generated.json';
+          const lines = ['## Sync summary'];
+          let failed = false;
+          if (fs.existsSync(path)) {
+            try {
+              const json = JSON.parse(fs.readFileSync(path, 'utf8'));
+              lines.push('- source: ' + json.source);
+              lines.push('- updatedAt: ' + json.updatedAt);
+              lines.push('- projects: ' + (json.projects ? json.projects.length : 0));
+              const changed = require('node:child_process')
+                .execSync('git status --porcelain src/data/projects.generated.json')
+                .toString().trim();
+              lines.push(changed
+                ? '- payload CHANGED — will be committed below.'
+                : '- payload unchanged — no commit needed.');
+            } catch (e) {
+              lines.push('- payload parse failed: ' + e.message);
+              failed = true;
+            }
+          } else {
+            lines.push('- payload missing: src/data/projects.generated.json');
+            failed = true;
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          if (failed) process.exit(1);
+          "
+
       - name: Upload projects.json to Cloudflare KV
         run: npx wrangler kv key put "projects.json" --path="src/data/projects.generated.json" --namespace-id="${{ secrets.PROJECTS_KV_NAMESPACE_ID }}" --remote
         env:
