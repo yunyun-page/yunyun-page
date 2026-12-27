@@ -170,3 +170,68 @@ describe('validateProjectsPayload', () => {
     assert.ok(validateProjectsPayload(manualExternalCrossOrigin).some((e) => e.includes('.icon')));
   });
 });
+
+describe('공용 스키마 단일화 드리프트 방지', () => {
+  const baseManual = () => JSON.parse(JSON.stringify(validData().generated.projects[0]));
+
+  test('manualProjects의 필드 오류가 공용 페이로드 검증과 동일하게 검출된다', () => {
+    const mutations = [
+      (p) => { p.name = { ko: '<b>서비스</b>', en: 'Service' }; },
+      (p) => { p.shortName = { ko: '서비스', en: '<i>S</i>' }; },
+      (p) => { p.tags = ['태그', '<script>']; },
+      (p) => { p.status = 'offline'; },
+      (p) => { p.url = 'http://svc.yunyun.page'; },
+      (p) => { p.icon = 'https://user:pw@svc.yunyun.page/fav.png'; },
+      (p) => { p.icon = 'https://evil.example/fav.png'; },
+      (p) => { p.platforms = []; },
+      (p) => { p.order = '1'; },
+      (p) => { p.hostname = 'other.yunyun.page'; },
+    ];
+
+    for (const mutate of mutations) {
+      const manual = baseManual();
+      mutate(manual);
+
+      const cliErrors = validateProjectsData({
+        registry: { excludePatterns: [], overrides: {}, manualProjects: [manual] },
+        generated: validData().generated,
+      }).filter((e) => e.startsWith('registry.manualProjects'));
+
+      const schemaErrors = validateProjectsPayload({
+        ...validData().generated,
+        projects: [manual],
+      }).map((e) => e.replace(/^payload\.projects/, 'registry.manualProjects'));
+
+      assert.ok(cliErrors.length > 0, 'CLI 검증이 오류를 검출해야 한다');
+      assert.deepEqual(cliErrors, schemaErrors, 'CLI와 공용 스키마의 항목 오류가 일치해야 한다');
+    }
+  });
+
+  test('manualProjects는 동기화 정규화 규칙대로 name 부분 누락·url만 있는 경우를 허용한다', () => {
+    const manual = { ...baseManual(), id: 'manual-svc' };
+    delete manual.name.en;
+    delete manual.hostname;
+    manual.icon = 'https://svc.yunyun.page/favicon.ico';
+    const data = validData();
+    data.registry.manualProjects = [manual];
+    assert.deepEqual(validateProjectsData(data), []);
+
+    const broken = validData();
+    broken.registry.manualProjects = [{ ...baseManual(), id: 'manual-broken', name: { ko: '<script>', en: '' } }];
+    assert.ok(validateProjectsData(broken).some((e) => e.includes('registry.manualProjects') && e.includes('.name')));
+  });
+
+  test('override url 호스트 검증이 yunyun.page 대신 hub.url의 루트 도메인을 사용한다', () => {
+    const data = validData();
+    data.generated.hub.url = 'https://example.org';
+    data.registry.overrides.svc = { url: 'https://svc.example.org/app' };
+    assert.deepEqual(validateProjectsData(data), []);
+
+    data.registry.overrides.svc = { url: 'https://svc.yunyun.page/app' };
+    assert.ok(validateProjectsData(data).some((e) => e.includes('example.org 하위가 아닙니다')));
+
+    const defaultData = validData();
+    defaultData.registry.overrides.svc = { url: 'https://other.yunyun.page/app' };
+    assert.deepEqual(validateProjectsData(defaultData), []);
+  });
+});
