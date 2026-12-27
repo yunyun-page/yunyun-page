@@ -147,16 +147,5 @@ export function createListRenderer({ listEl, emptyEl, doc = document }) {
     if (btn && reset !== undefined) btn.textContent = reset;
   }
 
-  // 가시 카드의 최대 실측 높이(적응형 pageSize 계산용). hidden 항목은 제외한다.
-  function visibleCardHeight(minHeight) {
-    let height = minHeight;
-    for (const node of nodes.values()) {
-      if (node.hidden) continue;
-      const rect = node.getBoundingClientRect();
-      if (rect.height > height) height = Math.ceil(rect.height);
-    }
-    return height;
-  }
-
-  return { nodes, ensureNodes, pruneNodes, updateNodeContent, applyVisible, setEmpty, visibleCardHeight };
+  return { ensureNodes, pruneNodes, updateNodeContent, applyVisible, setEmpty };
 }

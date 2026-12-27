@@ -174,7 +174,6 @@ body.editorial-hub :focus-visible {
   gap: 0.125rem;
 }
 
-.ed-icon-btn,
 .ed-lang-btn {
   display: inline-flex;
   align-items: center;
@@ -192,7 +191,6 @@ body.editorial-hub :focus-visible {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.ed-icon-btn:hover,
 .ed-lang-btn:hover {
   background: var(--ed-hover);
   color: var(--ed-ink);
@@ -433,30 +431,6 @@ body.editorial-hub #main-content {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ed-index.is-page-next {
-    animation: ed-page-in-next 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .ed-index.is-page-prev {
-    animation: ed-page-in-prev 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-}
-
-@keyframes ed-page-in-next {
-  from {
-    opacity: 0;
-    translate: 0 10px;
-  }
-}
-
-@keyframes ed-page-in-prev {
-  from {
-    opacity: 0;
-    translate: 0 -10px;
   }
 }
 
@@ -890,7 +864,6 @@ body.editorial-hub #main-content {
 /* Mobile touch targets: 최소 44×44px 히트 영역 (데스크톱 레이아웃은 유지) */
 @media (max-width: 767px) {
   .ed-sync-btn,
-  .ed-icon-btn,
   .ed-lang-btn,
   .ed-chip,
   .ed-empty-btn,
@@ -902,7 +875,6 @@ body.editorial-hub #main-content {
     padding-block: 0.5rem;
   }
 
-  .ed-icon-btn,
   .ed-lang-btn {
     min-width: 44px;
   }
