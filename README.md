@@ -42,7 +42,7 @@ npm test               # 단위 테스트 (node --test, tests/ 전체)
 npm run validate:data  # 프로젝트 데이터 스키마/레지스트리 검증
 npm run build          # 프로덕션 빌드 (dist/ 생성)
 npm run validate:build # 빌드 산출물 검증 (CSP 해시·SEO·No-JS 폴백)
-npm run verify         # 전체 검증 (check + check:worker + test + validate:data + build + validate:build)
+npm run verify         # 전체 검증 (check + check:worker + test + validate:data + build + validate:build + test:e2e)
 npm run sync:projects  # DNS 레코드 기반 projects.json 로컬 수동 동기화 (운영 동기화는 GitHub Actions 전담)
 npm run assets:brand   # 브랜드 에셋 생성
 npm run deploy         # 동기화 + verify + Cloudflare Workers 배포
@@ -55,7 +55,7 @@ src/            # Astro 사이트 (pages, components, config, scripts, styles, d
 worker/         # Cloudflare Worker 엔트리 (index.ts)
 shared/         # 프로젝트 페이로드 스키마 (Worker/빌드/CLI 공용)
 scripts/        # 동기화·검증 CLI (lib/projects-sync.mjs가 동기화 코어)
-tests/          # node:test 단위 테스트
+tests/          # node:test 단위 테스트 + e2e/ Playwright E2E
 public/         # 정적 에셋 (nav.js 스텁, _headers, 파비콘 등)
 .github/        # Actions 워크플로우 (deploy, sync-projects)
 ```
