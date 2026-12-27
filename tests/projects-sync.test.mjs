@@ -505,6 +505,11 @@ describe('fetchLiveSubdomainMeta', () => {
     const redirectorPort = redirectorServer.address().port;
 
     let largeBytesSent = 0;
+    let largeStreamClosedEarly = false;
+    let resolveLargeClosed;
+    const largeClosed = new Promise((resolve) => {
+      resolveLargeClosed = resolve;
+    });
     const largeServer = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       const head = Buffer.from('<title>대용량 페이지</title><meta name="description" content="정상 메타">');
@@ -535,6 +540,8 @@ describe('fetchLiveSubdomainMeta', () => {
       });
       res.on('close', () => {
         stopped = true;
+        largeStreamClosedEarly = largeBytesSent < totalTarget;
+        resolveLargeClosed();
       });
       setImmediate(writeNext);
     });
@@ -556,9 +563,13 @@ describe('fetchLiveSubdomainMeta', () => {
           ? fetch(`http://127.0.0.1:${largePort}/`, init)
           : fetch(input, init);
       const largeMeta = await fetchLiveSubdomainMeta('sub.yunyun.page', largeFetchImpl);
+      await largeClosed;
       assert.equal(largeMeta.title, '대용량 페이지');
       assert.equal(largeMeta.description, '정상 메타');
-      assert.ok(largeBytesSent < 262144, `Expected largeBytesSent < 262144, got ${largeBytesSent}`);
+      // 루프백 커널 버퍼가 수신 중단 전까지 흡수할 수 있으므로, 2 MiB 전송 완료 없이 조기 종료되고
+      // 서버 기록량이 512 KiB 미만인지 확인한다(64 KiB 정확 상한은 위 스트림 리더 단위 테스트가 검증).
+      assert.equal(largeStreamClosedEarly, true);
+      assert.ok(largeBytesSent < 512 * 1024, `Expected largeBytesSent < 524288, got ${largeBytesSent}`);
     } finally {
       await Promise.all([
         new Promise((resolve) => internalServer.close(resolve)),

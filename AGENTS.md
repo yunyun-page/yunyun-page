@@ -16,11 +16,12 @@ Last updated: 2026-12-26 | Base commit: 095aa03
 - `src/styles/` — `global.css`, `editorial.css` (Tailwind 4)
 - `worker/index.ts` — Cloudflare Worker 엔트리 (KV 읽기/서빙, 동기화 쓰기 없음)
 - `shared/projects-schema.mjs` — 페이로드 스키마 검증 (Worker/빌드/CLI가 공용으로 import)
-- `scripts/` — CLI: `sync-projects.mjs`(DNS→페이로드), `validate-projects.mjs`, `validate-build.mjs`, `generate-brand-assets.mjs`
+- `scripts/` — CLI: `sync-projects.mjs`(DNS→페이로드), `validate-projects.mjs`, `validate-build.mjs`, `generate-brand-assets.mjs`, `eval/run-evals.mjs`(결정론적 Eval 채점)
+- `evals/cases.jsonl` — 결정론적 Eval 케이스 5개(스키마: `id`/`category`/`input`/`failure_mode`/`expected_behavior`/`grader`)
 - `scripts/lib/projects-sync.mjs` — 동기화 코어 (메타 추출·리다이렉트/아이콘 URL 검증·페이로드 빌드; Worker가 아님)
 - `tests/` — `node:test` 단위 테스트 6개 파일 + `e2e/` Playwright E2E 스펙
 - `public/` — 정적 에셋 (`nav.js` no-op 스텁, 파비콘, `ads.txt`, `_headers`에 `__INLINE_SCRIPT_HASHES__` 플레이스홀더)
-- `.github/workflows/` — `deploy.yml`(검증+배포), `sync-projects.yml`(매시간 17분 KV 동기화)
+- `.github/workflows/` — `deploy.yml`(검증+배포), `sync-projects.yml`(매시간 17분 KV 동기화), `evals.yml`(PR 결정론적 Eval)
 
 ## Core Entry Points
 - 사이트 빌드: `astro.config.mjs` (sitemap + `version.json` 기록 + 인라인 스크립트 CSP 해시 주입 인테그레이션)
@@ -40,6 +41,7 @@ npm run build          # astro build → dist/
 npm run validate:build # dist/ HTML의 CSP 해시·SEO·No-JS 검증
 npm run verify         # check + check:worker + test + validate:data + build + validate:build + test:e2e
 npm run sync:projects  # DNS 조회 로컬 동기화 (운영은 Actions 전담)
+node scripts/eval/run-evals.mjs [--only <id>] # 결정론적 Eval 실행 (validate-build 케이스는 선행 npm run build 필요)
 npm run deploy         # sync + verify + wrangler deploy
 ```
 린트 도구는 별도 없음(`check`가 타입 검사 역할).

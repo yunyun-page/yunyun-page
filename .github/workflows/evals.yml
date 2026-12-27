@@ -1,0 +1,62 @@
+name: Deterministic Evals
+
+on:
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'evals/**'
+      - 'scripts/eval/**'
+      - 'tests/eval-runner.test.mjs'
+      - 'shared/**'
+      - 'scripts/lib/**'
+      - 'worker/**'
+      - 'tests/worker.test.mjs'
+      - 'tests/html-security.test.mjs'
+      - 'tests/projects-sync.test.mjs'
+      - 'tests/validate-projects.test.mjs'
+      - 'tests/e2e/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/deploy.yml'
+      - '.github/workflows/evals.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Run eval runner unit tests
+        run: node --test tests/eval-runner.test.mjs
+
+      - name: Build static site (for validate-build guard checks)
+        run: npm run build
+        env:
+          PUBLIC_ADSENSE_ID: ${{ vars.PUBLIC_ADSENSE_ID }}
+
+      - name: Run deterministic eval cases
+        run: node scripts/eval/run-evals.mjs
+        env:
+          EVAL_BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
