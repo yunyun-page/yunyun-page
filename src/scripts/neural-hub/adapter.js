@@ -1,7 +1,5 @@
 // 서비스 메타데이터 정규화: 기존 CelestialService(한/영 로컬라이즈)에
-// shortName/tags/categoryTokens/nodeColor를 보강한다. 순수 함수 (단위 테스트 대상).
-
-export const DEFAULT_NODE_COLOR = '#47C6FF';
+// shortName/tags/categoryTokens를 보강한다. 순수 함수 (단위 테스트 대상).
 
 const MAX_SHORT_NAME_CHARS = 12;
 
@@ -64,11 +62,11 @@ export function deriveCategoryTokens(category) {
   return splitCategoryTokens(category).map((t) => ({ ko: t, en: t }));
 }
 
-export function categoryTokenKey(token) {
+function categoryTokenKey(token) {
   return String(token?.en ?? token?.ko ?? '').trim().toLowerCase();
 }
 
-export function categoryTokenKeys(svc) {
+function categoryTokenKeys(svc) {
   const tokens = Array.isArray(svc?.categoryTokens) && svc.categoryTokens.length > 0
     ? svc.categoryTokens
     : deriveCategoryTokens(svc?.category);
@@ -162,9 +160,7 @@ export function ensureNeuralFields(svc, prev) {
     shortName: resolveLocalizedShortName(svc.shortName ?? prev?.shortName, resolvedName),
     tags,
     categoryTokens,
-    nodeColor: svc.nodeColor || prev?.nodeColor || DEFAULT_NODE_COLOR,
     platforms: svc.platforms ?? prev?.platforms ?? ['Web'],
-    iconClass: svc.iconClass || prev?.iconClass || 'svc-icon--default',
     iconSvg: svc.iconSvg || prev?.iconSvg || '',
     iconUrl: svc.iconUrl || prev?.iconUrl || '',
   };
@@ -182,7 +178,7 @@ export function visibleServices(services, { categoryKey = 'all', query = '' } = 
   });
 }
 
-export function matchesQuery(svc, rawQuery) {
+function matchesQuery(svc, rawQuery) {
   const q = String(rawQuery ?? '').trim().toLowerCase();
   if (!q) return true;
   const haystacks = [
@@ -197,11 +193,10 @@ export function matchesQuery(svc, rawQuery) {
   return haystacks.some((v) => String(v ?? '').toLowerCase().includes(q));
 }
 
-export const PRIMARY_CATEGORY_LIMIT = 6;
+const PRIMARY_CATEGORY_LIMIT = 6;
 
 /**
  * 필터 칩용 대분류 토큰만 수집한다 (category 첫 토큰, 등장 순서 유지, en 키 기준 중복 제거).
- * 시냅스 계산용 세부 토큰(collectCategoryTokens/categoryTokenKeys)은 그대로 유지한다.
  */
 export function collectPrimaryCategoryTokens(services) {
   const seen = new Map();
@@ -224,19 +219,4 @@ function primaryTokenKoKey(svc) {
     ? svc.categoryTokens
     : deriveCategoryTokens(svc?.category);
   return String(tokens[0]?.ko ?? '').trim().toLowerCase();
-}
-
-/** 필터 칩용 카테고리 토큰 목록 (등장 순서 유지, en 키 기준 중복 제거) */
-export function collectCategoryTokens(services) {
-  const seen = new Map();
-  for (const svc of services) {
-    const tokens = Array.isArray(svc.categoryTokens) && svc.categoryTokens.length > 0
-      ? svc.categoryTokens
-      : deriveCategoryTokens(svc.category);
-    for (const tok of tokens) {
-      const key = categoryTokenKey(tok);
-      if (key && !seen.has(key)) seen.set(key, { key, ko: tok.ko, en: tok.en });
-    }
-  }
-  return [...seen.values()];
 }

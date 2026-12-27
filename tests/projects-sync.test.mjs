@@ -243,7 +243,7 @@ describe('buildProjectsPayload', () => {
     assert.equal(payload.projects.find((p) => p.id === 'ext').hostname, 'ext.example');
   });
 
-  test('order는 잘못된 정규식 패턴이면 예외를 던진다 (검증기에서 사전 검출)', async () => {
+  test('excludePatterns에 잘못된 정규식이 있으면 예외를 던진다', async () => {
     await assert.rejects(
       buildProjectsPayload({ dnsRecords: [], registry: { ...baseRegistry, excludePatterns: ['('] } }),
       /Invalid regular expression/
@@ -374,6 +374,8 @@ describe('fetchLiveSubdomainMeta', () => {
       '//evil.example/path',
       'https://sub.yunyun.page:8443/ko/',
       'https://user:pass@sub.yunyun.page/ko/',
+      'https://other.yunyun.page/',
+      'http://169.254.169.254/latest/meta-data/',
     ];
 
     for (const location of forbiddenLocations) {
@@ -387,6 +389,24 @@ describe('fetchLiveSubdomainMeta', () => {
       assert.deepEqual(meta, {}, `Location ${location} must be rejected`);
       assert.equal(calls, 1, `Location ${location} must not be followed`);
       assert.equal(redirect.wasCancelled(), true, `Redirect body for ${location} should be cancelled`);
+    }
+
+    const noLocation = await fetchLiveSubdomainMeta(
+      'sub.yunyun.page',
+      async () => ({ status: 301, ok: false, headers: new Headers() })
+    );
+    assert.deepEqual(noLocation, {});
+  });
+
+  test('fetchLiveSubdomainMeta는 잘못된 hostname이면 fetch를 호출하지 않고 {}를 반환한다', async () => {
+    for (const hostname of ['127.0.0.1', 'evil.com/path', 'svc.yunyun.page:8443', 'user@svc.yunyun.page']) {
+      let calls = 0;
+      const meta = await fetchLiveSubdomainMeta(hostname, async () => {
+        calls += 1;
+        throw new Error('호출되면 안 됨');
+      });
+      assert.deepEqual(meta, {});
+      assert.equal(calls, 0);
     }
   });
 

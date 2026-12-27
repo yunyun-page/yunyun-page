@@ -2,7 +2,6 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extractMetaFromHtml,
-  fetchLiveSubdomainMeta,
   sanitizeExternalText,
 } from '../scripts/lib/projects-sync.mjs';
 import { validateProjectsPayload } from '../shared/projects-schema.mjs';
@@ -99,67 +98,4 @@ describe('외부 URL 및 리다이렉트 안전 검증', () => {
     assert.equal(meta.icon, 'https://svc.yunyun.page/valid-icon.svg');
   });
 
-  test('fetchLiveSubdomainMeta는 redirect: manual로 위험한 리다이렉트를 차단한다', async () => {
-    const blockedLocations = [
-      'https://evil.example/',
-      '//evil.example/',
-      'http://svc.yunyun.page/',
-      'http://169.254.169.254/latest/meta-data/',
-      'https://127.0.0.1/',
-      'https://other.yunyun.page/',
-      'https://svc.yunyun.page:8443/',
-      'https://user:pass@svc.yunyun.page/',
-    ];
-    for (const location of blockedLocations) {
-      let calls = 0;
-      const fetchImpl = async (_url, init) => {
-        calls += 1;
-        assert.equal(init.redirect, 'manual');
-        return {
-          status: 302,
-          ok: false,
-          headers: new Headers({ location }),
-          body: { cancel: async () => {} },
-        };
-      };
-      const meta = await fetchLiveSubdomainMeta('svc.yunyun.page', fetchImpl);
-      assert.deepEqual(meta, {}, `차단되어야 할 리다이렉트 대상: ${location}`);
-      assert.equal(calls, 1, `리다이렉트 추적이 발생하면 안 됩니다: ${location}`);
-    }
-  });
-
-  test('fetchLiveSubdomainMeta는 리다이렉트 한도 초과 및 Location 없음 시 {}를 반환한다', async () => {
-    let loopCalls = 0;
-    const loopFetch = async () => {
-      loopCalls += 1;
-      return {
-        status: 302,
-        ok: false,
-        headers: new Headers({ location: `/step-${loopCalls}` }),
-        body: { cancel: async () => {} },
-      };
-    };
-    assert.deepEqual(await fetchLiveSubdomainMeta('svc.yunyun.page', loopFetch), {});
-    assert.equal(loopCalls, 4);
-
-    const noLocationFetch = async () => ({
-      status: 301,
-      ok: false,
-      headers: new Headers(),
-    });
-    assert.deepEqual(await fetchLiveSubdomainMeta('svc.yunyun.page', noLocationFetch), {});
-  });
-
-  test('fetchLiveSubdomainMeta는 잘못된 hostname에 대해 fetch를 호출하지 않고 {}를 반환한다', async () => {
-    const invalidHostnames = ['127.0.0.1', 'evil.com/path', 'svc.yunyun.page:8443', 'user@svc.yunyun.page'];
-    for (const hostname of invalidHostnames) {
-      let calls = 0;
-      const fetchImpl = async () => {
-        calls += 1;
-        throw new Error('호출되면 안됨');
-      };
-      assert.deepEqual(await fetchLiveSubdomainMeta(hostname, fetchImpl), {}, `거부해야 할 호스트: ${hostname}`);
-      assert.equal(calls, 0);
-    }
-  });
 });

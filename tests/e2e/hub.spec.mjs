@@ -2,9 +2,12 @@
 // 실행: npx playwright test  (wrangler dev 서버를 webServer로 자동 기동 — Worker 라우트 포함 실제 환경)
 // 근거: wrangler.jsonc의 run_worker_first 라우트(/projects.json, /version.json, /health)는
 // astro preview가 서빙하지 않으므로 E2E는 Worker 바인딩을 포함한 wrangler dev로 수행한다.
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
-const PROJECT_COUNT = 12; // src/data/projects.generated.json 기준(번들 폴백)
+const PROJECT_COUNT = JSON.parse(
+  readFileSync(new URL('../../src/data/projects.generated.json', import.meta.url), 'utf8')
+).projects.length; // bundled fallback payload 기준 동적 카운트
 
 // 핵심 흐름은 모바일 뷰포트로 고정한다. 데스크톱은 적응형 페이지네이션(pageSize 자동 계산)이
 // 동작해 전체 목록이 한 화면에 보이지 않으며, 전체 목록 가시성 검증은 모바일(375px, pageSize=Infinity)이 기준이다.
@@ -157,17 +160,20 @@ test.describe('performance budget', () => {
     ).toBeLessThanOrEqual(BUDGETS.requestCount);
   });
 
-  test('검색 입력 반응이 즉각 범위(300ms) 이내다', async ({ page }) => {
+  test('검색 입력 핸들러 실행 시간이 즉각 범위(100ms) 이내이고 필터가 반영된다', async ({ page }) => {
     await page.goto('/');
     const input = page.locator('#ed-search-input');
     await input.click();
-    // '피드로그'는 정확히 1개 서비스에 매칭된다(다수 매칭 쿼리 금지 — 카드 수 단정이 모호해짐).
-    await page.keyboard.type('피드로그', { delay: 10 });
-    const start = Date.now();
+    // Playwright IPC·polling 지연이 섞이지 않도록 브라우저 컨텍스트에서 이벤트 디스패치 시간만 측정한다.
+    const dispatchMs = await input.evaluate((el) => {
+      el.value = '피드로그';
+      const start = performance.now();
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return performance.now() - start;
+    });
+    expect(dispatchMs).toBeLessThan(100);
+    // '피드로그'는 정확히 1개 서비스에 매칭된다(반영 타이밍은 expect polling으로 대기).
     await expect(page.locator('.ed-row-item:not([hidden])')).toHaveCount(1, { timeout: 2_000 });
-    const elapsed = Date.now() - start;
-    // NN/g 반응시간 체계: 0.1s 즉각 / 1s 흐름. 필터 전환은 '즉각' 범위를 유지해야 한다.
-    expect(elapsed).toBeLessThan(300);
   });
 });
 

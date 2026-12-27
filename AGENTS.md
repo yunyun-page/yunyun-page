@@ -18,7 +18,7 @@ Last updated: 2026-12-26 | Base commit: 095aa03
 - `shared/projects-schema.mjs` — 페이로드 스키마 검증 (Worker/빌드/CLI가 공용으로 import)
 - `scripts/` — CLI: `sync-projects.mjs`(DNS→페이로드), `validate-projects.mjs`, `validate-build.mjs`, `generate-brand-assets.mjs`
 - `scripts/lib/projects-sync.mjs` — 동기화 코어 (메타 추출·리다이렉트/아이콘 URL 검증·페이로드 빌드; Worker가 아님)
-- `tests/` — `node:test` 단위 테스트 6개 파일
+- `tests/` — `node:test` 단위 테스트 6개 파일 + `e2e/` Playwright E2E 스펙
 - `public/` — 정적 에셋 (`nav.js` no-op 스텁, 파비콘, `ads.txt`, `_headers`에 `__INLINE_SCRIPT_HASHES__` 플레이스홀더)
 - `.github/workflows/` — `deploy.yml`(검증+배포), `sync-projects.yml`(매시간 17분 KV 동기화)
 
@@ -38,7 +38,7 @@ npm test               # node --test (tests/ 전체)
 npm run validate:data  # 레지스트리 대조 + 스키마 검증
 npm run build          # astro build → dist/
 npm run validate:build # dist/ HTML의 CSP 해시·SEO·No-JS 검증
-npm run verify         # check + check:worker + test + validate:data + build + validate:build
+npm run verify         # check + check:worker + test + validate:data + build + validate:build + test:e2e
 npm run sync:projects  # DNS 조회 로컬 동기화 (운영은 Actions 전담)
 npm run deploy         # sync + verify + wrangler deploy
 ```

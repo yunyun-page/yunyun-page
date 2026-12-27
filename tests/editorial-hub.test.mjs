@@ -267,9 +267,10 @@ describe('editorial-hub core interactions', () => {
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
   });
 
-  test('데스크톱 휠 스크롤로 페이지를 넘기고 쿨다운 중 연속 전환을 막는다', async () => {
+  test('데스크톱 휠 스크롤로 페이지를 넘기고 쿨다운 중 연속 전환을 막는다', async (t) => {
     installDom(1200);
     await loadHub();
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
     const section = document.querySelector('.ed-directory-section');
     Object.defineProperty(section, 'clientHeight', { configurable: true, value: 200 });
     window.dispatchEvent(new window.Event('resize'));
@@ -289,16 +290,17 @@ describe('editorial-hub core interactions', () => {
     assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
 
     // 쿨다운 경과 후 위로 스크롤하면 이전 페이지로 복귀
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    t.mock.timers.tick(400);
     const upEvent = new window.WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true });
     list.dispatchEvent(upEvent);
     assert.equal(upEvent.defaultPrevented, true);
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
   });
 
-  test('가로 휠도 페이지를 넘기며 미세 스크롤과 확대 제스처는 무시한다', async () => {
+  test('가로 휠도 페이지를 넘기며 미세 스크롤과 확대 제스처는 무시한다', async (t) => {
     installDom(1200);
     await loadHub();
+    t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
     const section = document.querySelector('.ed-directory-section');
     Object.defineProperty(section, 'clientHeight', { configurable: true, value: 200 });
     window.dispatchEvent(new window.Event('resize'));
@@ -323,14 +325,14 @@ describe('editorial-hub core interactions', () => {
     assert.equal(zoomEvent.defaultPrevented, false);
     assert.equal(document.querySelector('.ed-page-info').textContent, '1 / 2');
 
-    // 가로 휠 전환
-    await new Promise((resolve) => setTimeout(resolve, 160));
+    // 가로 휠 전환 (WHEEL_RESET_MS 140ms 경과)
+    t.mock.timers.tick(160);
     const rightEvent = new window.WheelEvent('wheel', { deltaX: 100, bubbles: true, cancelable: true });
     list.dispatchEvent(rightEvent);
     assert.equal(rightEvent.defaultPrevented, true);
     assert.equal(document.querySelector('.ed-page-info').textContent, '2 / 2');
 
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    t.mock.timers.tick(400);
     const leftEvent = new window.WheelEvent('wheel', { deltaX: -100, bubbles: true, cancelable: true });
     list.dispatchEvent(leftEvent);
     assert.equal(leftEvent.defaultPrevented, true);
