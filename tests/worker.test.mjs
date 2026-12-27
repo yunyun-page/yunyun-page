@@ -100,6 +100,38 @@ describe('worker /projects.json', () => {
     assert.equal(body.source, bundledPayload.source);
   });
 
+  test('동일 KV 문자열 재요청 시 재검증(JSON.parse)을 생략하고 값이 바뀌면 즉시 반영한다', async () => {
+    const firstRaw = JSON.stringify(validPayload);
+    const secondRaw = JSON.stringify({ ...validPayload, updatedAt: '2026-02-02T00:00:00.000Z' });
+    let currentRaw = firstRaw;
+    const env = createEnv(null);
+    env.PROJECTS_KV.get = async () => currentRaw;
+
+    const originalParse = JSON.parse;
+    let payloadParses = 0;
+    JSON.parse = function (text, ...rest) {
+      if (text === firstRaw || text === secondRaw) payloadParses += 1;
+      return originalParse.call(this, text, ...rest);
+    };
+    try {
+      const r1 = await worker.fetch(new Request('https://yunyun.page/projects.json'), env);
+      const t1 = await r1.text();
+      const r2 = await worker.fetch(new Request('https://yunyun.page/projects.json'), env);
+      await r2.text();
+      await worker.fetch(new Request('https://yunyun.page/health'), env);
+      assert.equal(payloadParses, 1, '동일 KV 문자열은 최초 1회만 파싱·검증한다');
+
+      currentRaw = secondRaw;
+      const r3 = await worker.fetch(new Request('https://yunyun.page/projects.json'), env);
+      const t3 = await r3.text();
+      assert.equal(payloadParses, 2, 'KV 값 변경 시 캐시를 무효화하고 재검증한다');
+      assert.notEqual(t1, t3);
+      assert.equal(JSON.parse(t3).updatedAt, '2026-02-02T00:00:00.000Z');
+    } finally {
+      JSON.parse = originalParse;
+    }
+  });
+
   test('OPTIONS 204, POST 405, HEAD 본문 없음', async () => {
     const env = createEnv(JSON.stringify(validPayload));
     const options = await worker.fetch(new Request('https://yunyun.page/projects.json', { method: 'OPTIONS' }), env);

@@ -568,3 +568,55 @@ describe('fetchLiveSubdomainMeta', () => {
     }
   });
 });
+
+describe('buildProjectsPayload 성능·커밋 노이즈 제어', () => {
+  test('live 메타 조회 동시성이 상한(8)을 넘지 않는다', async () => {
+    const dnsRecords = Array.from({ length: 25 }, (_, i) => ({
+      type: 'AAAA',
+      name: `svc${i}.yunyun.page`,
+      content: '100::',
+    }));
+    let active = 0;
+    let maxActive = 0;
+    await buildProjectsPayload({
+      dnsRecords,
+      registry: { excludeHostnames: [], excludePatterns: [], overrides: {}, manualProjects: [] },
+      rootDomain: 'yunyun.page',
+      metaFetcher: async () => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active -= 1;
+        return {};
+      },
+    });
+    assert.ok(maxActive <= 8, `최대 동시 요청이 8을 초과함: ${maxActive}`);
+    assert.ok(maxActive > 1, '병렬 조회는 수행되어야 함');
+  });
+
+  test('프로젝트 목록이 그대로면 previousPayload의 updatedAt을 유지해 불필요한 diff를 만들지 않는다', async () => {
+    const dnsRecords = [{ type: 'AAAA', name: 'svc.yunyun.page', content: '100::' }];
+    const baseOpts = {
+      dnsRecords,
+      registry: { excludeHostnames: [], excludePatterns: [], overrides: {}, manualProjects: [] },
+      rootDomain: 'yunyun.page',
+      metaFetcher: async () => ({ title: 'Svc' }),
+    };
+    const first = await buildProjectsPayload({ ...baseOpts, now: () => new Date('2026-01-01T00:00:00.000Z') });
+    const second = await buildProjectsPayload({
+      ...baseOpts,
+      previousPayload: first,
+      now: () => new Date('2026-01-01T01:00:00.000Z'),
+    });
+    assert.equal(second.updatedAt, '2026-01-01T00:00:00.000Z');
+    assert.equal(JSON.stringify(second), JSON.stringify(first));
+
+    const changed = await buildProjectsPayload({
+      ...baseOpts,
+      metaFetcher: async () => ({ title: 'Svc Renamed' }),
+      previousPayload: second,
+      now: () => new Date('2026-01-01T01:00:00.000Z'),
+    });
+    assert.equal(changed.updatedAt, '2026-01-01T01:00:00.000Z');
+  });
+});

@@ -69,18 +69,30 @@ async function main() {
     }
   }
 
+  const outputPath = resolve(ROOT_DIR, 'src/data/projects.generated.json');
+  let previousPayload = null;
+  try {
+    previousPayload = JSON.parse(await readFile(outputPath, 'utf8'));
+  } catch {
+    previousPayload = null;
+  }
+
   const payload = await buildProjectsPayload({
     dnsRecords,
     registry,
     rootDomain: ROOT_DOMAIN,
     fetchLiveMeta: !offline,
     source,
+    previousPayload,
   });
 
   const formatted = JSON.stringify(payload, null, 2) + '\n';
-  await writeFile(resolve(ROOT_DIR, 'src/data/projects.generated.json'), formatted, 'utf8');
+  const changed = formatted !== JSON.stringify(previousPayload, null, 2) + '\n';
+  if (changed) {
+    await writeFile(outputPath, formatted, 'utf8');
+  }
 
-  console.log(`[sync-projects] Generated ${payload.projects.length} projects (source: ${payload.source}): ${payload.projects.map((p) => p.id).join(', ')}`);
+  console.log(`[sync-projects] ${changed ? 'Updated' : 'Unchanged (skipped write)'} ${payload.projects.length} projects (source: ${payload.source}): ${payload.projects.map((p) => p.id).join(', ')}`);
 }
 
 main().catch((err) => {

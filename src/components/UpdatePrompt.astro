@@ -11,7 +11,7 @@ const enabled = !import.meta.env.DEV && Boolean(buildId);
         var currentVersion = script ? script.getAttribute('data-build-id') || '' : '';
         if (!currentVersion) return;
 
-        var CHECK_INTERVAL_MS = 180000;
+        var CHECK_INTERVAL_MS = 300000;
         var MIN_CHECK_GAP_MS = 30000;
         var RELOAD_GUARD_KEY = 'yunyun_reloaded_version';
         var UPDATED_TOAST_KEY = 'yunyun_just_updated';
