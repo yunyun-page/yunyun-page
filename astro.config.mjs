@@ -45,7 +45,6 @@ async function buildLlmsTxt() {
     '',
   ];
   try {
-    const { readFile } = await import('node:fs/promises');
     const payloadPath = new URL('./src/data/projects.generated.json', import.meta.url);
     const payload = JSON.parse(await readFile(payloadPath, 'utf8'));
     for (const project of payload.projects ?? []) {
