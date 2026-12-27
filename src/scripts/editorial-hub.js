@@ -1,6 +1,7 @@
 import { resolveServiceStatus } from './service-status.js';
 import {
   collectPrimaryCategoryTokens,
+  countByCategoryTokens,
   ensureNeuralFields,
   resolveLocalizedPair,
   visibleServices,
@@ -104,6 +105,8 @@ const WHEEL_COOLDOWN_MS = 380;
 const WHEEL_RESET_MS = 140;
 const TOUCH_SWIPE_THRESHOLD = 48;
 const TOUCH_SWIPE_MAX_MS = 600;
+const SEARCH_DEBOUNCE_MS = 150;
+const AUTO_SYNC_VISIBILITY_GAP_MS = 300000;
 
 /* --- A2: URL 상태 직렬화 (공유 링크·새로고침 복원) --- */
 const URL_PARAM_KEYS = { query: 'q', category: 'cat', lang: 'lang' };
@@ -312,6 +315,7 @@ function renderCategoryChips() {
   if (!container) return;
   const t = I18N[state.lang];
   const tokens = collectPrimaryCategoryTokens(SERVICES);
+  const counts = countByCategoryTokens(SERVICES, tokens);
 
   const allPressed = state.category === null;
   const chips = [
@@ -323,7 +327,7 @@ function renderCategoryChips() {
 
   for (const tok of tokens) {
     const label = state.lang === 'en' ? tok.en : tok.ko;
-    const count = visibleServices(SERVICES, { categoryKey: tok.key, query: '' }).length;
+    const count = counts.get(tok.key) ?? 0;
     const pressed = state.category === tok.key;
     chips.push(
       `<button type="button" class="ed-chip" data-category="${escapeHtml(tok.key)}" aria-pressed="${pressed}">
@@ -368,18 +372,39 @@ function toDisplay(svc) {
   };
 }
 
+let displayCacheSource = null;
+let displayCacheLang = '';
+let displayCacheAll = [];
+let renderedContentSource = null;
+let renderedContentLang = '';
+
+function getDisplayModels() {
+  if (displayCacheSource !== SERVICES || displayCacheLang !== state.lang) {
+    displayCacheAll = SERVICES.map(toDisplay);
+    displayCacheSource = SERVICES;
+    displayCacheLang = state.lang;
+  }
+  return displayCacheAll;
+}
+
 function renderServiceList() {
   if (!listRenderer) return;
   const t = I18N[state.lang];
+
+  // 노드 생성·정리·텍스트 갱신은 데이터/언어 변경 시에만 수행하고, 검색·페이지 전환은 hidden 토글만 한다.
+  const allDisplay = getDisplayModels();
+  if (renderedContentSource !== SERVICES || renderedContentLang !== state.lang) {
+    listRenderer.ensureNodes(allDisplay);
+    listRenderer.pruneNodes(SERVICES.map((s) => s.id));
+    listRenderer.updateNodeContent(allDisplay);
+    renderedContentSource = SERVICES;
+    renderedContentLang = state.lang;
+  }
 
   const filtered = visibleServices(SERVICES, {
     categoryKey: state.category,
     query: state.query,
   });
-
-  // 신규/삭제된 서비스를 노드 집합에 먼저 반영한다(라이브 동기화 대응).
-  listRenderer.ensureNodes(SERVICES.map(toDisplay));
-  listRenderer.pruneNodes(SERVICES.map((s) => s.id));
 
   if (filtered.length === 0) {
     listRenderer.applyVisible([]);
@@ -402,8 +427,6 @@ function renderServiceList() {
 
   // hidden 토글: 페이지에 포함된 항목만 표시한다(모바일은 pageSize가 Infinity라 전체 표시).
   listRenderer.applyVisible(pageItems.map((svc) => svc.id));
-  // 가시/숨김 관계없이 전체 카드 텍스트를 갱신해 언어 전환 누락을 막는다.
-  listRenderer.updateNodeContent(filtered.map(toDisplay));
 
   if (paginationEl) {
     const activeEl = document.activeElement;
@@ -437,7 +460,17 @@ function renderServiceList() {
   }
 }
 
+let searchDebounceTimer = null;
+
+function clearSearchDebounce() {
+  if (searchDebounceTimer !== null) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+}
+
 function renderAll() {
+  clearSearchDebounce();
   renderHeaderAndHero();
   renderCategoryChips();
   renderServiceList();
@@ -505,8 +538,8 @@ async function refreshServices(options = {}) {
   if (!silent) showToast(t.syncing);
 
   try {
-    const bust = silent ? '' : Date.now();
-    const res = await fetch(`/projects.json?_v=${bust}`, { cache: 'no-store' });
+    const url = silent ? '/projects.json' : `/projects.json?_v=${Date.now()}`;
+    const res = await fetch(url, { cache: silent ? 'default' : 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     if (!Array.isArray(data.projects)) throw new Error('Invalid payload');
@@ -625,7 +658,12 @@ if (searchInput) {
   searchInput.addEventListener('input', (event) => {
     state.query = event.target.value;
     state.page = 1;
-    renderAll();
+    writeUrlState(state);
+    clearSearchDebounce();
+    searchDebounceTimer = setTimeout(() => {
+      searchDebounceTimer = null;
+      renderServiceList();
+    }, SEARCH_DEBOUNCE_MS);
   });
 }
 
@@ -689,14 +727,39 @@ document.addEventListener('keydown', (event) => {
 });
 
 const serviceListEl = document.getElementById('ed-service-list');
+let pointerRaf = null;
+let pendingPointer = null;
+let hoverLink = null;
+let hoverRect = null;
+
+function invalidateHoverRect() {
+  hoverRect = null;
+}
+
 if (serviceListEl) {
   serviceListEl.addEventListener('pointermove', (event) => {
-    const link = event.target.closest('.ed-row-link');
-    if (!link) return;
-    const rect = link.getBoundingClientRect();
-    link.style.setProperty('--mx', `${event.clientX - rect.left}px`);
-    link.style.setProperty('--my', `${event.clientY - rect.top}px`);
+    pendingPointer = { target: event.target, clientX: event.clientX, clientY: event.clientY };
+    if (pointerRaf !== null) return;
+    pointerRaf = requestAnimationFrame(() => {
+      pointerRaf = null;
+      const pending = pendingPointer;
+      pendingPointer = null;
+      if (!pending || !(pending.target instanceof Element)) return;
+      const link = pending.target.closest('.ed-row-link');
+      if (!link) return;
+      if (link !== hoverLink || !hoverRect) {
+        hoverLink = link;
+        hoverRect = link.getBoundingClientRect();
+      }
+      link.style.setProperty('--mx', `${pending.clientX - hoverRect.left}px`);
+      link.style.setProperty('--my', `${pending.clientY - hoverRect.top}px`);
+    });
   });
+  serviceListEl.addEventListener('pointerleave', () => {
+    hoverLink = null;
+    hoverRect = null;
+  });
+  window.addEventListener('scroll', invalidateHoverRect, { passive: true, capture: true });
 }
 
 const scrollContainer =
@@ -828,12 +891,13 @@ function syncAdaptivePageSize() {
 }
 
 window.addEventListener('resize', () => {
+  invalidateHoverRect();
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(syncAdaptivePageSize);
 });
 
 // Initial hydration
-// A2: URL에서 복원한 검색어를 input에도 반영한다(popstate 경로는 applyStateFromUrl에서 처리).
+// A2: URL에서 복원한 검색어를 input에도 반영한다(popstate 복원은 위 이벤트 리스너에서 처리).
 if (state.query) {
   const initialInput = document.getElementById('ed-search-input');
   if (initialInput) initialInput.value = state.query;
@@ -845,7 +909,7 @@ document.fonts?.ready?.then(syncAdaptivePageSize);
 // 로드 시 KV 최신 목록으로 조용히 동기화하고 탭 복귀 시에도 재확인한다(번들 데이터가 낡은 경우 갱신).
 refreshServices({ silent: true });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && Date.now() - lastAutoSyncAt > 60000) {
+  if (document.visibilityState === 'visible' && Date.now() - lastAutoSyncAt > AUTO_SYNC_VISIBILITY_GAP_MS) {
     refreshServices({ silent: true });
   }
 });

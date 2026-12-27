@@ -201,16 +201,20 @@ describe('editorial-hub core interactions', () => {
     assert.ok(chips.some((text) => text.startsWith('AI')));
   });
 
-  test('검색 필터와 빈 상태 및 초기화가 동작한다', async () => {
+  test('검색 필터와 빈 상태 및 초기화가 동작한다', async (t) => {
     await loadHub();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const input = document.getElementById('ed-search-input');
 
     input.value = '메이플';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    assert.equal(new URLSearchParams(window.location.search).get('q'), '메이플');
+    t.mock.timers.tick(150);
     assert.deepEqual(names(), ['일요일 요정']);
 
     input.value = 'zzz-no-match';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    t.mock.timers.tick(150);
     assert.equal(visibleItemCount(), 0);
     assert.equal(document.getElementById('ed-empty-state').hidden, false);
     assert.equal(document.getElementById('ed-pagination').hidden, true);
@@ -390,16 +394,19 @@ describe('editorial-hub core interactions', () => {
     assert.deepEqual(names(), ['일요일 요정']);
   });
 
-  test('A2: popstate(뒤로가기)로 필터 상태를 복원한다', async () => {
+  test('A2: popstate(뒤로가기)로 필터 상태를 복원한다', async (t) => {
     await loadHub();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const input = document.getElementById('ed-search-input');
     input.value = '피드';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    t.mock.timers.tick(150);
     assert.deepEqual(names(), ['피드로그']);
 
     // 사용자가 필터를 지운 상태로 가정(빈 q)
     input.value = '';
     input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    t.mock.timers.tick(150);
     assert.equal(names().length, 4);
 
     // 뒤로가기: 이전 URL(q=피드)로 복원

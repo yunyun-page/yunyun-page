@@ -19,6 +19,30 @@ const PROJECTS_JSON_HEADERS: Record<string, string> = {
   'Cache-Control': 'public, max-age=300, stale-while-revalidate=86400',
 };
 
+const FALLBACK_JSON_BODY = JSON.stringify(fallbackPayload, null, 2);
+const FALLBACK_JSON_BYTES = byteLength(FALLBACK_JSON_BODY);
+
+// KV 문자열이 동일하면 JSON.parse/스키마 순회를 생략한다. KV 값이 바뀌면 즉시 무효화된다.
+let kvValidationCache: { raw: string; body: string | null; bytes: number; valid: boolean } | null = null;
+
+function parseCachedKvPayload(raw: string): { body: string | null; bytes: number; valid: boolean } {
+  if (kvValidationCache?.raw === raw) return kvValidationCache;
+  let valid = false;
+  try {
+    valid = validateProjectsPayload(JSON.parse(raw), { allowEmpty: false }).length === 0;
+  } catch {
+    valid = false;
+  }
+  const entry = {
+    raw,
+    body: valid ? raw : null,
+    bytes: valid ? byteLength(raw) : FALLBACK_JSON_BYTES,
+    valid,
+  };
+  kvValidationCache = entry;
+  return entry;
+}
+
 const NO_STORE_HEADERS: Record<string, string> = {
   'Cache-Control': 'no-store, no-cache, must-revalidate',
   Pragma: 'no-cache',
@@ -51,32 +75,26 @@ async function serveProjectsJson(request: Request, env: Env): Promise<Response> 
     });
   }
 
-  let body: string | null = null;
+  let body = FALLBACK_JSON_BODY;
+  let contentLength = FALLBACK_JSON_BYTES;
   try {
-    body = await env.PROJECTS_KV.get('projects.json');
-    if (body) {
-      let valid = false;
-      try {
-        valid = validateProjectsPayload(JSON.parse(body), { allowEmpty: false }).length === 0;
-      } catch {
-        valid = false;
-      }
-      if (!valid) {
+    const raw = await env.PROJECTS_KV.get('projects.json');
+    if (raw) {
+      const entry = parseCachedKvPayload(raw);
+      if (entry.body !== null) {
+        body = entry.body;
+        contentLength = entry.bytes;
+      } else {
         console.warn('[projects.json] KV payload failed new-schema validation, falling back to bundled payload');
-        body = null;
       }
     }
   } catch (err) {
     console.warn('[projects.json] KV read failed, falling back to bundled payload:', String(err));
   }
 
-  if (!body) {
-    body = JSON.stringify(fallbackPayload, null, 2);
-  }
-
   return new Response(request.method === 'HEAD' ? null : body, {
     status: 200,
-    headers: { ...PROJECTS_JSON_HEADERS, 'Content-Length': String(byteLength(body)) },
+    headers: { ...PROJECTS_JSON_HEADERS, 'Content-Length': String(contentLength) },
   });
 }
 
@@ -127,12 +145,9 @@ async function serveHealth(request: Request, env: Env): Promise<Response> {
   try {
     const value = await env.PROJECTS_KV.get('projects.json');
     if (value) {
-      try {
-        kvOk = validateProjectsPayload(JSON.parse(value), { allowEmpty: false }).length === 0;
-        kvState = kvOk ? 'populated' : 'invalid';
-      } catch {
-        kvState = 'invalid';
-      }
+      const entry = parseCachedKvPayload(value);
+      kvOk = entry.valid;
+      kvState = kvOk ? 'populated' : 'invalid';
     } else {
       kvOk = true;
       kvState = 'empty';

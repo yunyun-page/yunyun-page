@@ -310,6 +310,37 @@ export async function fetchLiveSubdomainMeta(hostname, fetchImpl = fetch, option
  * Cloudflare DNS 레코드 목록과 레지스트리 설정을 병합하여 중앙 projects.json 페이로드를 생성합니다.
  * options.metaFetcher를 주입하면 테스트에서 네트워크 없이 liveMeta를 시뮬레이션할 수 있습니다.
  */
+const LIVE_META_CONCURRENCY = 8;
+
+async function mapWithConcurrency(items, limit, mapper) {
+  const results = new Array(items.length);
+  let cursor = 0;
+  const workerCount = Math.min(limit, items.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (cursor < items.length) {
+      const index = cursor++;
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function resolveUpdatedAt(options, projects, rootDomain) {
+  const prev = options.previousPayload;
+  if (
+    prev &&
+    prev.schemaVersion === 1 &&
+    prev.hub?.url === `https://${rootDomain}` &&
+    typeof prev.updatedAt === 'string' &&
+    !Number.isNaN(Date.parse(prev.updatedAt)) &&
+    JSON.stringify(prev.projects) === JSON.stringify(projects)
+  ) {
+    return prev.updatedAt;
+  }
+  return (options.now ? options.now() : new Date()).toISOString();
+}
+
 export async function buildProjectsPayload(options) {
   const rootDomain = (options.rootDomain ?? 'yunyun.page').toLowerCase();
   const excludeHostnames = new Set(
@@ -348,10 +379,12 @@ export async function buildProjectsPayload(options) {
   const projects = [];
   const seenIds = new Set();
 
-  // 모든 발견된 서브도메인의 메타(파비콘 등)를 병렬 조회해 최신 파비콘을 반영한다.
+  // 발견된 서브도메인 메타를 동시성 상한(LIVE_META_CONCURRENCY) 내에서 병렬 조회한다.
   const discoveredEntries = [...discoveredSubdomains.entries()];
-  const liveMetas = await Promise.all(
-    discoveredEntries.map(([, hostname]) => fetchMeta?.(hostname) ?? {})
+  const liveMetas = await mapWithConcurrency(
+    discoveredEntries,
+    LIVE_META_CONCURRENCY,
+    async ([, hostname]) => (await fetchMeta?.(hostname)) ?? {}
   );
 
   discoveredEntries.forEach(([id, hostname], index) => {
@@ -432,7 +465,7 @@ export async function buildProjectsPayload(options) {
       name: '윤윤',
       url: `https://${rootDomain}`,
     },
-    updatedAt: (options.now ? options.now() : new Date()).toISOString(),
+    updatedAt: resolveUpdatedAt(options, projects, rootDomain),
     source: options.source ?? 'cloudflare-dns',
     projects,
   };

@@ -220,3 +220,14 @@ function primaryTokenKoKey(svc) {
     : deriveCategoryTokens(svc?.category);
   return String(tokens[0]?.ko ?? '').trim().toLowerCase();
 }
+
+export function countByCategoryTokens(services, tokens) {
+  const counts = new Map(tokens.map((tok) => [tok.key, 0]));
+  for (const svc of services) {
+    const keys = new Set([primaryTokenKoKey(svc), ...categoryTokenKeys(svc)]);
+    for (const tok of tokens) {
+      if (keys.has(tok.key)) counts.set(tok.key, counts.get(tok.key) + 1);
+    }
+  }
+  return counts;
+}

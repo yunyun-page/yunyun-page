@@ -68,7 +68,7 @@ public/         # 정적 에셋 (nav.js 스텁, _headers, 파비콘 등)
 
 ## 운영 기능 및 엔드포인트
 
-- **업데이트 감지**: `astro.config.mjs`가 빌드마다 `/version.json`에 buildId를 기록하고, `src/components/UpdatePrompt.astro`가 3분 간격으로 폴링해 새 배포를 감지하면 자동 새로고침합니다. Worker가 `/version.json`을 `no-store`로 직접 서빙하므로 엣지 캐시에 묶이지 않습니다.
+- **업데이트 감지**: `astro.config.mjs`가 빌드마다 `/version.json`에 buildId를 기록하고, `src/components/UpdatePrompt.astro`가 5분 간격으로 폴링해 새 배포를 감지하면 자동 새로고침합니다. Worker가 `/version.json`을 `no-store`로 직접 서빙하므로 엣지 캐시에 묶이지 않습니다.
 - **Google AdSense**: [src/config/site.ts](src/config/site.ts)의 `PUBLIC_ADSENSE_ID` 또는 기본값 + [public/ads.txt](public/ads.txt)를 사용합니다. 현재는 광고 스크립트를 기본 로드하며, 광고 슬롯을 추가하기 전까지는 실제 광고가 표시되지 않을 수 있습니다.
 - **헬스체크**: `GET /health`는 Worker 상태와 `PROJECTS_KV` 읽기 상태(`kv.state`, `kv.fallback`)를 JSON으로 반환합니다.
 - **정책 페이지**: `/privacy`(개인정보처리방침, AdSense 쿠키·Cloudflare 로그 안내), `/terms`(이용약관) 정적 페이지를 제공합니다.
