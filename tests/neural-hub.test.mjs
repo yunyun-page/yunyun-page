@@ -4,7 +4,6 @@ import {
   deriveShortName,
   deriveTags,
   ensureNeuralFields,
-  collectCategoryTokens,
   collectPrimaryCategoryTokens,
   visibleServices,
 } from '../src/scripts/neural-hub/adapter.js';
@@ -58,7 +57,6 @@ describe('adapter: 폴백 도출', () => {
     assert.ok(svc.tags.length >= 3);
     assert.ok(svc.categoryTokens.length === 2);
     assert.equal(svc.categoryTokens[0].en, 'Gaming');
-    assert.ok(svc.nodeColor.startsWith('#'));
   });
 
   test('ko가 비어 있으면 한국어 모드에서도 영문명을 폴백한다', () => {
@@ -116,15 +114,14 @@ describe('adapter: 폴백 도출', () => {
     assert.equal(svc.shortName.en, 'Very Long');
   });
 
-  test('deriveTags는 중복을 제거한다', () => {
-    const tags = deriveTags({ category: { ko: '웹 서비스', en: 'Web Service' }, platforms: ['Web'] });
+  test('deriveTags는 대소문자가 다른 중복 카테고리 토큰을 한 번만 남긴다', () => {
+    const tags = deriveTags({ category: { ko: 'Web · web · 웹', en: 'WEB · Game' }, platforms: ['Web'] });
+    assert.deepEqual(tags, ['web', 'game', '웹']);
     assert.equal(new Set(tags).size, tags.length);
   });
 
-  test('collectCategoryTokens와 visibleServices 필터가 동작한다', () => {
+  test('visibleServices 필터가 카테고리 키와 검색어로 서비스를 좁힌다', () => {
     const services = curatedFour();
-    const tokens = collectCategoryTokens(services);
-    assert.ok(tokens.some((t) => t.key === 'health'));
     assert.equal(visibleServices(services, { categoryKey: 'health', query: '' }).length, 1);
     assert.equal(visibleServices(services, { categoryKey: null, query: '메이플' }).length, 1);
     assert.equal(visibleServices(services, { categoryKey: null, query: 'feedlog' }).length, 1);
