@@ -25,7 +25,7 @@ export function createListRenderer({ listEl, emptyEl, doc = document }) {
             </div>
             <span class="ed-row-action">
               <span class="ed-status-dot" data-status="active"></span>
-              <span class="ed-row-open"><span class="ed-row-open-label"></span> <span class="ed-row-arrow" aria-hidden="true">↗</span></span>
+              <span class="ed-row-open"><span class="ed-row-open-label"></span> <span class="sr-only ed-row-new-tab"></span> <span class="ed-row-arrow" aria-hidden="true">↗</span></span>
             </span>
           </div>
           <p class="ed-row-desc"></p>
@@ -67,6 +67,7 @@ export function createListRenderer({ listEl, emptyEl, doc = document }) {
     dot.setAttribute('role', 'img');
     dot.setAttribute('aria-label', display.statusLabel);
     node.querySelector('.ed-row-open-label').textContent = display.openLabel;
+    node.querySelector('.ed-row-new-tab').textContent = display.newTabLabel;
     node.querySelector('.ed-row-desc').textContent = display.desc;
     node.querySelector('.ed-row-cat').textContent = display.cat;
   }

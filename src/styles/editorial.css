@@ -385,7 +385,6 @@ body.editorial-hub #main-content {
 }
 
 .ed-search-input:focus {
-  outline: none;
   border-color: var(--ed-accent);
   box-shadow: 0 0 0 1px var(--ed-accent);
 }
@@ -609,6 +608,7 @@ body.editorial-hub #main-content {
   letter-spacing: -0.015em;
   color: var(--ed-ink);
   line-height: 1.35;
+  overflow-wrap: break-word;
 }
 
 .ed-row-domain {

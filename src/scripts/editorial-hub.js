@@ -44,6 +44,7 @@ const I18N = {
     paginationLabel: '페이지 탐색',
     skipLink: '본문 바로가기',
     openLabel: '열기',
+    newTabLabel: '새 창에서 열림',
     emptyTitle: '일치하는 서비스가 없습니다.',
     emptyReset: '필터 초기화',
     syncLabel: (n) => `${n}개 운영 중`,
@@ -76,6 +77,7 @@ const I18N = {
     paginationLabel: 'Pagination',
     skipLink: 'Skip to content',
     openLabel: 'Open',
+    newTabLabel: 'Opens in a new tab',
     emptyTitle: 'No matching services found.',
     emptyReset: 'Reset filters',
     syncLabel: (n) => `${n} live`,
@@ -369,6 +371,7 @@ function toDisplay(svc) {
     iconSvg: svc.iconSvg || '',
     iconHtml,
     openLabel: t.openLabel,
+    newTabLabel: t.newTabLabel,
   };
 }
 
