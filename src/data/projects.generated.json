@@ -4,7 +4,7 @@
     "name": "윤윤",
     "url": "https://yunyun.page"
   },
-  "updatedAt": "2026-12-27T16:16:35.575Z",
+  "updatedAt": "2026-12-28T01:14:18.028Z",
   "source": "cloudflare-dns",
   "projects": [
     {
@@ -335,10 +335,10 @@
     {
       "id": "maplecore",
       "name": {
-        "ko": "메이플 코어 · v1.2.422",
-        "en": "메이플 코어 · v1.2.422"
+        "ko": "메이플 코어 · 패치·직업·이벤트 종합 브리핑",
+        "en": "메이플 코어 · 패치·직업·이벤트 종합 브리핑"
       },
-      "description": "메이플스토리 2026-12-17 업데이트(v1.2.422) 핵심 요약 — 최고 레벨 350 확장·신규 지역 울티마 폴리스 추가, 아티팩트 유효기간 영구화 및 챌린저스 월드 그룹 옥션·메소마켓 통합",
+      "description": "메이플스토리 최신 패치 핵심 요약, 직업별 밸런스 변화, 진행 중 이벤트 마감을 한눈에 정리하는 메이플 코어",
       "url": "https://maplecore.yunyun.page",
       "hostname": "maplecore.yunyun.page",
       "category": "웹 서비스",
