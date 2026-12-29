@@ -8,6 +8,9 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
+  checks: read
+  actions: write
 
 concurrency:
   group: sync-projects
@@ -87,9 +90,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
-      - name: Commit refreshed projects payload
+      - name: Commit refreshed projects payload via PR
         if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add src/data/projects.generated.json
@@ -97,6 +103,17 @@ jobs:
             echo "No payload changes to commit."
             exit 0
           fi
-          git commit -m "chore(sync): refresh projects payload [skip ci]"
-          git pull --rebase origin master
-          git push
+          BRANCH="bot/sync-projects-$(date -u +%Y%m%dT%H%M%SZ)-${{ github.run_id }}"
+          git checkout -b "$BRANCH"
+          git commit -m "chore(sync): refresh projects payload"
+          git push origin "$BRANCH"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          PR_URL="$(gh pr create --base master --head "$BRANCH" --title "chore(sync): refresh projects payload" --body "Cloudflare DNS 프로젝트 목록 자동 동기화 결과입니다. 필수 체크 통과 후 자동 머지 및 배포됩니다.")"
+          PR_NUMBER="$(gh pr view "$PR_URL" --json number -q .number)"
+          sleep 8
+          CHECK_COUNT="$(gh api "repos/${{ github.repository }}/commits/${HEAD_SHA}/check-runs" --jq '.total_count // 0')"
+          if [ "$CHECK_COUNT" -eq 0 ]; then
+            echo "GITHUB_TOKEN PR check-runs 없음 → deploy.yml 디스패치"
+            gh workflow run deploy.yml --ref "$BRANCH"
+          fi
+          gh pr merge "$PR_NUMBER" --auto --squash --delete-branch || echo "auto-merge 설정 건너뜀 (auto-merge.yml이 처리)"
