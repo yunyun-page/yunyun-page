@@ -25,10 +25,9 @@ const {
   canonical = true,
   jsonLd,
   bodyClass,
-  themeColor = '#08090C',
+  themeColor = '#020617',
 } = Astro.props;
 
-// 브라우저 탭은 짧고 군더더기 없이: "페이지 · 브랜드" / 홈은 "브랜드 · 설명"
 const pageTitle = titleOverride ?? (title ? `${title} · ${SITE.name}` : `${SITE.name} · 서비스 허브`);
 const canonicalUrl = new URL(Astro.url.pathname, SITE.url).href;
 
@@ -57,14 +56,34 @@ const structuredData = jsonLd ?? defaultSchemas;
 ---
 
 <!doctype html>
-<html lang="ko" class="dark">
+<html lang="ko">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
+    <meta name="color-scheme" content="light dark" />
+    <script is:inline>
+      (function () {
+        try {
+          var pref = localStorage.getItem('color-scheme');
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta && (pref === 'light' || pref === 'dark')) {
+            meta.content = pref;
+          }
+          var tm = document.querySelector('meta[name="theme-color"]');
+          if (tm) {
+            var isDark =
+              pref === 'dark' ||
+              (pref !== 'light' &&
+                window.matchMedia &&
+                window.matchMedia('(prefers-color-scheme: dark)').matches);
+            tm.content = isDark ? '#020617' : '#F8FAFC';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <meta name="theme-color" content={themeColor} />
-    <meta name="color-scheme" content="dark" />
     {canonical && <link rel="canonical" href={canonicalUrl} />}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=night" />
     <link rel="icon" href="/favicon.ico?v=night" sizes="any" />
@@ -106,7 +125,7 @@ const structuredData = jsonLd ?? defaultSchemas;
   <body class={bodyClass}>
     <a
       href="#main-content"
-      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[6px] focus:bg-[var(--accent-solid)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--on-accent)]"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-[8px] focus:bg-[var(--color-accent)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--color-on-accent)]"
     >
       본문 바로가기
     </a>
@@ -119,5 +138,75 @@ const structuredData = jsonLd ?? defaultSchemas;
 
     <slot name="footer" />
     <UpdatePrompt />
+    <script>
+      (function () {
+        var meta = document.querySelector('meta[name="color-scheme"]');
+        var themeMeta = document.querySelector('meta[name="theme-color"]');
+        var mq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+        function getRenderedScheme() {
+          var content = meta ? meta.getAttribute('content') : 'light dark';
+          if (content === 'dark' || content === 'light') return content;
+          return mq && mq.matches ? 'dark' : 'light';
+        }
+
+        function syncThemeUi() {
+          var rendered = getRenderedScheme();
+          if (themeMeta) {
+            themeMeta.setAttribute('content', rendered === 'dark' ? '#020617' : '#F8FAFC');
+          }
+          var isEn = (document.documentElement.lang || '').toLowerCase().indexOf('en') === 0;
+          var label =
+            rendered === 'dark'
+              ? isEn
+                ? 'Switch to light theme'
+                : '라이트 모드로 전환'
+              : isEn
+                ? 'Switch to dark theme'
+                : '다크 모드로 전환';
+          document.querySelectorAll('[data-action="toggle-theme"]').forEach(function (btn) {
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('title', label);
+          });
+        }
+
+        document.addEventListener('click', function (event) {
+          var target = event.target;
+          if (!(target instanceof Element)) return;
+          var btn = target.closest('[data-action="toggle-theme"]');
+          if (!btn || !meta) return;
+
+          var current = getRenderedScheme();
+          var targetScheme = current === 'dark' ? 'light' : 'dark';
+          var systemScheme = mq && mq.matches ? 'dark' : 'light';
+
+          try {
+            if (targetScheme === systemScheme) {
+              localStorage.removeItem('color-scheme');
+              meta.setAttribute('content', 'light dark');
+            } else {
+              localStorage.setItem('color-scheme', targetScheme);
+              meta.setAttribute('content', targetScheme);
+            }
+          } catch (e) {
+            meta.setAttribute('content', targetScheme);
+          }
+          syncThemeUi();
+        });
+
+        window.addEventListener('storage', function (event) {
+          if (event.key !== 'color-scheme' || !meta) return;
+          var val = event.newValue;
+          meta.setAttribute('content', val === 'light' || val === 'dark' ? val : 'light dark');
+          syncThemeUi();
+        });
+
+        if (mq && mq.addEventListener) {
+          mq.addEventListener('change', syncThemeUi);
+        }
+
+        syncThemeUi();
+      })();
+    </script>
   </body>
 </html>

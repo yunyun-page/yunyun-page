@@ -310,6 +310,18 @@ function renderHeaderAndHero() {
   if (privacyLink) privacyLink.textContent = t.privacyLabel;
   const termsLink = document.getElementById('ed-footer-terms');
   if (termsLink) termsLink.textContent = t.termsLabel;
+
+  const metaScheme = document.querySelector('meta[name="color-scheme"]')?.getAttribute('content') || 'light dark';
+  const renderedDark =
+    metaScheme === 'dark' ||
+    (metaScheme !== 'light' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+  const themeLabel = renderedDark
+    ? state.lang === 'en' ? 'Switch to light theme' : '라이트 모드로 전환'
+    : state.lang === 'en' ? 'Switch to dark theme' : '다크 모드로 전환';
+  document.querySelectorAll('[data-action="toggle-theme"]').forEach((btn) => {
+    btn.setAttribute('aria-label', themeLabel);
+    btn.setAttribute('title', themeLabel);
+  });
 }
 
 function renderCategoryChips() {
@@ -730,40 +742,6 @@ document.addEventListener('keydown', (event) => {
 });
 
 const serviceListEl = document.getElementById('ed-service-list');
-let pointerRaf = null;
-let pendingPointer = null;
-let hoverLink = null;
-let hoverRect = null;
-
-function invalidateHoverRect() {
-  hoverRect = null;
-}
-
-if (serviceListEl) {
-  serviceListEl.addEventListener('pointermove', (event) => {
-    pendingPointer = { target: event.target, clientX: event.clientX, clientY: event.clientY };
-    if (pointerRaf !== null) return;
-    pointerRaf = requestAnimationFrame(() => {
-      pointerRaf = null;
-      const pending = pendingPointer;
-      pendingPointer = null;
-      if (!pending || !(pending.target instanceof Element)) return;
-      const link = pending.target.closest('.ed-row-link');
-      if (!link) return;
-      if (link !== hoverLink || !hoverRect) {
-        hoverLink = link;
-        hoverRect = link.getBoundingClientRect();
-      }
-      link.style.setProperty('--mx', `${pending.clientX - hoverRect.left}px`);
-      link.style.setProperty('--my', `${pending.clientY - hoverRect.top}px`);
-    });
-  });
-  serviceListEl.addEventListener('pointerleave', () => {
-    hoverLink = null;
-    hoverRect = null;
-  });
-  window.addEventListener('scroll', invalidateHoverRect, { passive: true, capture: true });
-}
 
 const scrollContainer =
   document.getElementById('main-content') || document.querySelector('.ed-directory-section');
@@ -894,7 +872,6 @@ function syncAdaptivePageSize() {
 }
 
 window.addEventListener('resize', () => {
-  invalidateHoverRect();
   if (resizeRaf) cancelAnimationFrame(resizeRaf);
   resizeRaf = requestAnimationFrame(syncAdaptivePageSize);
 });
