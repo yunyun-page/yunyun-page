@@ -10,9 +10,6 @@ on:
   pull_request:
     branches:
       - master
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
   workflow_dispatch:
 
 permissions:
@@ -30,37 +27,66 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+
+      - name: Check if code files changed
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$CHANGED"
+          if [ -z "$CHANGED" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          elif echo "$CHANGED" | grep -vqE '^(docs/|.*\.md$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Run Astro check
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run check
 
       - name: Run Worker typecheck
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run check:worker
 
       - name: Run unit tests
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm test
 
       - name: Audit dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm audit --audit-level=high
 
       - name: Validate projects data
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run validate:data
 
       - name: Build static site
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run build
         env:
           PUBLIC_ADSENSE_ID: ${{ vars.PUBLIC_ADSENSE_ID }}
 
       - name: Validate build output (CSP/SEO/No-JS)
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run validate:build
 
   e2e:
@@ -69,17 +95,40 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+
+      - name: Check if code files changed
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          CHANGED="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$CHANGED"
+          if [ -z "$CHANGED" ]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          elif echo "$CHANGED" | grep -vqE '^(docs/|.*\.md$)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: 'npm'
 
       - name: Install dependencies
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Cache Playwright browsers
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -87,15 +136,18 @@ jobs:
 
       # 캐시 적중 시 브라우저 다운로드를 걸러주고, OS 의존성은 playwright install --with-deps가 처리한다.
       - name: Install Playwright Chromium
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npx playwright install --with-deps chromium
 
       - name: Build static site
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run build
         env:
           PUBLIC_ADSENSE_ID: ${{ vars.PUBLIC_ADSENSE_ID }}
 
       # A5 E2E 게이트: wrangler dev(Static Assets + Worker 바인딩)로 핵심 흐름·성능 예산을 검증한다.
       - name: Run Playwright E2E (core flows + perf budget)
+        if: github.event_name != 'pull_request' || steps.changes.outputs.code == 'true'
         run: npm run test:e2e
 
   deploy:
