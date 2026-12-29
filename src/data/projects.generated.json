@@ -4,7 +4,7 @@
     "name": "윤윤",
     "url": "https://yunyun.page"
   },
-  "updatedAt": "2026-12-28T01:14:18.028Z",
+  "updatedAt": "2026-12-29T11:08:49.478Z",
   "source": "cloudflare-dns",
   "projects": [
     {
@@ -68,36 +68,6 @@
       }
     },
     {
-      "id": "sundaynotification",
-      "name": {
-        "ko": "일요일 요정",
-        "en": "Sunday Fairy"
-      },
-      "description": "이번 주 썬데이 메이플 이벤트 소식과 푸시 알림을 한눈에 확인하는 주간 알리미",
-      "url": "https://sundaynotification.yunyun.page",
-      "hostname": "sundaynotification.yunyun.page",
-      "category": "게임 · 알림",
-      "platforms": [
-        "Web",
-        "PWA"
-      ],
-      "status": "live",
-      "icon": "https://sundaynotification.yunyun.page/favicon.png?v=3",
-      "order": 3,
-      "categoryEn": "Gaming · Alerts",
-      "descriptionEn": "Weekly alert hub for Sunday Maple events and push notifications at a glance.",
-      "tags": [
-        "게임",
-        "알림",
-        "메이플",
-        "pwa"
-      ],
-      "shortName": {
-        "ko": "일요일 요정",
-        "en": "Sunday"
-      }
-    },
-    {
       "id": "valuerate-ai",
       "name": {
         "ko": "검증된 저비용 AI 허브",
@@ -125,35 +95,6 @@
       "shortName": {
         "ko": "저비용 AI 허브",
         "en": "ValueRate AI"
-      }
-    },
-    {
-      "id": "maplepatch",
-      "name": {
-        "ko": "메이플 패치 핵심",
-        "en": "Maple Patch Notes"
-      },
-      "description": "메이플스토리 업데이트 패치노트의 핵심 변경과 지급 보상 등을 요약해 보여주는 서비스",
-      "url": "https://maplepatch.yunyun.page",
-      "hostname": "maplepatch.yunyun.page",
-      "category": "게임 · 패치노트",
-      "platforms": [
-        "Web"
-      ],
-      "status": "live",
-      "icon": "https://maplepatch.yunyun.page/favicon.svg",
-      "order": 6,
-      "categoryEn": "Gaming · Patch Notes",
-      "descriptionEn": "Summaries of key changes and rewards from MapleStory update patch notes.",
-      "tags": [
-        "게임",
-        "메이플스토리",
-        "패치노트",
-        "업데이트"
-      ],
-      "shortName": {
-        "ko": "메이플 패치",
-        "en": "Maple Patch"
       }
     },
     {
