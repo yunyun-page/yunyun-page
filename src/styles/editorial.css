@@ -280,7 +280,7 @@
     min-height: 0;
   }
 
-  .ed-main-shell {
+  body.editorial-hub:has(.ed-main-shell) .ed-main-shell {
     flex: 1 1 0%;
     min-height: 0;
     padding-top: var(--space-2xl);
@@ -288,9 +288,14 @@
     gap: var(--space-xl);
   }
 
-  .ed-directory-section {
+  body.editorial-hub:has(.ed-main-shell) .ed-directory-section {
     flex: 1 1 0%;
     min-height: 0;
+  }
+
+  html.ed-js:not([data-hub-ready="true"]) .ed-index,
+  html.ed-js:not([data-hub-ready="true"]) .ed-pagination {
+    visibility: hidden;
   }
 }
 
