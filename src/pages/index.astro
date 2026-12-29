@@ -119,6 +119,7 @@ const bizData = {
   <Fragment slot="head">
     <script is:inline>
       (function () {
+        document.documentElement.classList.add('ed-js');
         try {
           var saved = JSON.parse(localStorage.getItem('yunyun_hub_prefs_v1') || 'null');
           var lang =

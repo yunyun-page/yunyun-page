@@ -865,6 +865,14 @@ if (scrollContainer) {
 }
 
 let resizeRaf = null;
+function scheduleAdaptivePageSize() {
+  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = null;
+    syncAdaptivePageSize();
+  });
+}
+
 function syncAdaptivePageSize() {
   const next = computeAdaptivePageSize();
   if (next !== state.pageSize) {
@@ -873,10 +881,14 @@ function syncAdaptivePageSize() {
   }
 }
 
-window.addEventListener('resize', () => {
-  if (resizeRaf) cancelAnimationFrame(resizeRaf);
-  resizeRaf = requestAnimationFrame(syncAdaptivePageSize);
-});
+window.addEventListener('resize', scheduleAdaptivePageSize);
+if (typeof ResizeObserver === 'function') {
+  const dirSection = document.querySelector('.ed-directory-section');
+  if (dirSection) {
+    const ro = new ResizeObserver(scheduleAdaptivePageSize);
+    ro.observe(dirSection);
+  }
+}
 
 // Initial hydration
 // A2: URL에서 복원한 검색어를 input에도 반영한다(popstate 복원은 위 이벤트 리스너에서 처리).
@@ -886,6 +898,7 @@ if (state.query) {
 }
 state.pageSize = computeAdaptivePageSize();
 renderAll();
+document.documentElement.dataset.hubReady = 'true';
 document.fonts?.ready?.then(syncAdaptivePageSize);
 
 // 로드 시 KV 최신 목록으로 조용히 동기화하고 탭 복귀 시에도 재확인한다(번들 데이터가 낡은 경우 갱신).
