@@ -194,7 +194,9 @@ function computeAdaptivePageSize() {
     if (h > cardHeight) cardHeight = Math.ceil(h);
   }
 
-  const availHeight = section.clientHeight - controls.offsetHeight - paginationHeight - 16;
+  const parsedGap = parseFloat(window.getComputedStyle(section).rowGap || '');
+  const sectionGap = Number.isFinite(parsedGap) ? parsedGap : 24;
+  const availHeight = section.clientHeight - controls.offsetHeight - paginationHeight - sectionGap * 2;
   const cols = 2;
   const rows = Math.max(1, Math.floor((availHeight + GRID_GAP) / (cardHeight + GRID_GAP)));
   return cols * rows;
