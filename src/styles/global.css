@@ -1,48 +1,165 @@
 @import "tailwindcss";
 
-/* <html class="dark"> 기반 다크모드 */
-@custom-variant dark (&:where(.dark, .dark *));
-
+/*
+ * Design System — YunYun Hub (Minimalism & Swiss Style)
+ * Source of truth: design-system/yunyun-hub/MASTER.md
+ * Supports both Light and Dark modes via <meta name="color-scheme">.
+ */
 @theme {
-  --font-sans: "Pretendard Variable", Pretendard, Inter, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
-  /* A3: JetBrains Mono(Google Fonts) 제거 — 로컬 설치 시에만 사용하고 없으면 시스템 mono로 폴백.
-     시스템 스택이 이미 후보군에 포함되어 있어 CLS 영향 없음(레거시 name-first 순서 유지). */
+  --font-heading: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard Variable", "Noto Sans KR", "Malgun Gothic", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-/*
-  디자인 토큰 — Night Halftone
-  - #08090C 캔버스, #0F1218 표면, #1F3FFF 솔리드 액센트, #47C6FF 인터랙티브 액센트, #D9FBFF 잉크
-  - #1F3FFF는 #0F1218 표면 위 비텍스트 대비 3:1 미만이므로 반투명 #47C6FF 보더로 경계를 보강한다
-*/
+/* Light mode tokens (Swiss Alabaster + Deep Slate + Emerald 700, contrast >= 4.5:1) */
 :root {
-  color-scheme: dark;
-  --night-canvas: #08090C;
-  --night-surface: #0F1218;
-  --night-blue: #1F3FFF;
-  --night-blue-hover: #3A56FF;
-  --night-cyan: #47C6FF;
-  --night-ice: #D9FBFF;
+  color-scheme: light dark;
 
-  --bg-canvas: var(--night-canvas);
-  --accent-hover: color-mix(in srgb, var(--night-cyan) 82%, white);
-  --accent-solid: var(--night-blue);
-  --accent-soft: color-mix(in srgb, var(--night-blue) 18%, transparent);
-  --accent-border: color-mix(in srgb, var(--night-cyan) 45%, transparent);
-  --on-accent: #F4FEFF;
+  --color-primary: #0F172A;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #E2E8F0;
+  --color-on-secondary: #0F172A;
+  --color-accent: #15803D;
+  --color-accent-dot: #16A34A;
+  --color-accent-soft: #DCFCE7;
+  --color-on-accent: #FFFFFF;
+
+  --color-background: #F8FAFC;
+  --color-foreground: #0F172A;
+  --color-card: #FFFFFF;
+  --color-card-hover: #F8FAFC;
+  --color-card-foreground: #0F172A;
+  --color-muted: #F1F5F9;
+  --color-muted-foreground: #475569;
+  --color-border: #CBD5E1;
+  --color-border-strong: #64748B;
+  --color-destructive: #DC2626;
+  --color-on-destructive: #FFFFFF;
+  --color-ring: #0F172A;
+
+  --color-status-standby: #B45309;
+  --color-status-error: #DC2626;
+  --color-status-inactive: #64748B;
+
+  --header-bg: rgba(248, 250, 252, 0.92);
+  --toast-bg: #0F172A;
+  --toast-fg: #F8FAFC;
+
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4rem;
+
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 6px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 10px 15px rgba(15, 23, 42, 0.12);
+
+  /* Compatibility aliases */
+  --bg-canvas: var(--color-background);
+  --accent-solid: var(--color-accent);
+  --on-accent: var(--color-on-accent);
+}
+
+/* Automatic dark mode when OS prefers dark and no explicit light override is pinned */
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --color-primary: #0F172A;
+    --color-on-primary: #FFFFFF;
+    --color-secondary: #1E293B;
+    --color-on-secondary: #FFFFFF;
+    --color-accent: #22C55E;
+    --color-accent-dot: #22C55E;
+    --color-accent-soft: rgba(34, 197, 94, 0.14);
+    --color-on-accent: #0F172A;
+
+    --color-background: #020617;
+    --color-foreground: #F8FAFC;
+    --color-card: #0E1223;
+    --color-card-hover: #141A30;
+    --color-card-foreground: #F8FAFC;
+    --color-muted: #1A1E2F;
+    --color-muted-foreground: #94A3B8;
+    --color-border: #334155;
+    --color-border-strong: #64748B;
+    --color-destructive: #EF4444;
+    --color-on-destructive: #000000;
+    --color-ring: #FFFFFF;
+
+    --color-status-standby: #F59E0B;
+    --color-status-error: #EF4444;
+    --color-status-inactive: #94A3B8;
+
+    --header-bg: rgba(2, 6, 23, 0.92);
+    --toast-bg: #F8FAFC;
+    --toast-fg: #0F172A;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 10px 20px rgba(0, 0, 0, 0.45);
+  }
+}
+
+/* Explicit dark override via <meta name="color-scheme" content="dark"> */
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+
+  --color-primary: #0F172A;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #1E293B;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #22C55E;
+  --color-accent-dot: #22C55E;
+  --color-accent-soft: rgba(34, 197, 94, 0.14);
+  --color-on-accent: #0F172A;
+
+  --color-background: #020617;
+  --color-foreground: #F8FAFC;
+  --color-card: #0E1223;
+  --color-card-hover: #141A30;
+  --color-card-foreground: #F8FAFC;
+  --color-muted: #1A1E2F;
+  --color-muted-foreground: #94A3B8;
+  --color-border: #334155;
+  --color-border-strong: #64748B;
+  --color-destructive: #EF4444;
+  --color-on-destructive: #000000;
+  --color-ring: #FFFFFF;
+
+  --color-status-standby: #F59E0B;
+  --color-status-error: #EF4444;
+  --color-status-inactive: #94A3B8;
+
+  --header-bg: rgba(2, 6, 23, 0.92);
+  --toast-bg: #F8FAFC;
+  --toast-fg: #0F172A;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --shadow-md: 0 4px 10px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 10px 20px rgba(0, 0, 0, 0.45);
+}
+
+/* Explicit light override via <meta name="color-scheme" content="light"> */
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 96px;
+    scroll-padding-top: 80px;
     scrollbar-gutter: stable;
-    background-color: var(--bg-canvas);
+    background-color: var(--color-background);
+    color: var(--color-foreground);
     font-family: var(--font-sans);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; }
+    html {
+      scroll-behavior: auto;
+    }
     *,
     *::before,
     *::after {
@@ -53,21 +170,30 @@
   }
 
   body {
+    margin: 0;
+    background-color: var(--color-background);
+    color: var(--color-foreground);
     font-family: var(--font-sans);
     word-break: keep-all;
     overflow-wrap: break-word;
-    line-height: 1.7;
+    line-height: 1.6;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 200ms ease, color 200ms ease;
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--night-blue) 42%, transparent);
-    color: var(--night-ice);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--night-cyan);
+    outline: 2px solid var(--color-ring);
     outline-offset: 2px;
+  }
+
+  button,
+  a {
+    cursor: pointer;
   }
 }

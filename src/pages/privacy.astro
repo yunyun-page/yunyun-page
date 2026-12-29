@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import BrandMark from '../components/BrandMark.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
 import { BUSINESS, SITE } from '../config/site';
 import '../styles/editorial.css';
 
@@ -10,18 +11,21 @@ const updatedLabel = '2026년 12월 17일';
 <BaseLayout
   title="개인정보처리방침"
   description="윤윤 서비스 허브의 개인정보 처리 및 쿠키·광고 안내"
-  themeColor="#08090C"
+  themeColor="#020617"
   bodyClass="editorial-hub"
 >
   <Fragment slot="header">
     <header class="ed-header">
       <div class="ed-container ed-header-inner">
         <a href="/" class="ed-brand">
-          <BrandMark class="w-8 h-8 shrink-0" />
+          <BrandMark class="w-7 h-7 shrink-0" />
           <span>{SITE.name}</span>
           <span class="ed-brand-domain">{SITE.domain}</span>
         </a>
-        <a href="/" class="ed-doc-home">홈으로</a>
+        <div class="ed-header-actions">
+          <a href="/" class="ed-doc-home">홈으로</a>
+          <ThemeToggle />
+        </div>
       </div>
     </header>
   </Fragment>

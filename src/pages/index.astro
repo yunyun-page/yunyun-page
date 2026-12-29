@@ -1,6 +1,7 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
 import BrandMark from '../components/BrandMark.astro';
+import ThemeToggle from '../components/ThemeToggle.astro';
 import { BUSINESS, SITE } from '../config/site';
 import projectsData from '../data/projects.generated.json';
 import { resolveServiceStatus } from '../scripts/service-status.js';
@@ -33,7 +34,7 @@ interface HubService {
 }
 
 const DEFAULT_ICON_SVG =
-  '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>';
+  '<svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>';
 
 function projectDomain(project: { hostname?: string; url: string }): string {
   if (project.hostname) return project.hostname;
@@ -112,7 +113,7 @@ const bizData = {
 <BaseLayout
   titleOverride={`${SITE.name} · 서비스 허브`}
   description="윤윤이 직접 만들고 운영하는 웹 서비스와 앱을 공식 디렉토리 yunyun.page에서 한눈에 확인하고 실행하세요."
-  themeColor="#08090C"
+  themeColor="#020617"
   bodyClass="editorial-hub"
 >
   <Fragment slot="head">
@@ -136,57 +137,60 @@ const bizData = {
   <Fragment slot="header">
     <header class="ed-header">
       <div class="ed-container ed-header-inner">
-      <a href="/" class="ed-brand">
-        <BrandMark class="w-8 h-8 shrink-0" />
-        <span id="ed-brand-title">{SITE.name}</span>
-        <span class="ed-brand-domain">{SITE.domain}</span>
-      </a>
+        <a href="/" class="ed-brand">
+          <BrandMark class="w-7 h-7 shrink-0" />
+          <span id="ed-brand-title">{SITE.name}</span>
+          <span class="ed-brand-domain">{SITE.domain}</span>
+        </a>
 
-      <div class="ed-header-actions">
-        <button
-          type="button"
-          id="ed-sync-btn"
-          class="ed-sync-btn"
-          data-action="refresh-services"
-          data-syncing="false"
-          title={`최신 서비스 목록 새로고침 (마지막 동기화: ${updatedLabel})`}
-        >
-          <span class="ed-sync-dot" aria-hidden="true"></span>
-          <span id="ed-sync-count">{services.length}개 운영 중</span>
-          <span id="ed-sync-time" class="ed-sync-time">· 동기화 {syncShortLabel}</span>
-        </button>
-
-        <span class="ed-divider-v" aria-hidden="true"></span>
-
-        <div id="ed-lang-group" class="ed-lang-group" role="group" aria-label="언어 선택">
+        <div class="ed-header-actions">
           <button
             type="button"
-            class="ed-lang-btn"
-            data-action="set-lang"
-            data-lang="ko"
-            data-active="true"
-            aria-pressed="true"
+            id="ed-sync-btn"
+            class="ed-sync-btn"
+            data-action="refresh-services"
+            data-syncing="false"
+            title={`최신 서비스 목록 새로고침 (마지막 동기화: ${updatedLabel})`}
           >
-            한글
+            <span class="ed-sync-dot" aria-hidden="true"></span>
+            <span id="ed-sync-count">{services.length}개 운영 중</span>
+            <span id="ed-sync-time" class="ed-sync-time">· 동기화 {syncShortLabel}</span>
           </button>
-          <button
-            type="button"
-            class="ed-lang-btn"
-            data-action="set-lang"
-            data-lang="en"
-            data-active="false"
-            aria-pressed="false"
-          >
-            EN
-          </button>
+
+          <span class="ed-divider-v" aria-hidden="true"></span>
+
+          <div id="ed-lang-group" class="ed-lang-group" role="group" aria-label="언어 선택">
+            <button
+              type="button"
+              class="ed-lang-btn"
+              data-action="set-lang"
+              data-lang="ko"
+              data-active="true"
+              aria-pressed="true"
+            >
+              한글
+            </button>
+            <button
+              type="button"
+              class="ed-lang-btn"
+              data-action="set-lang"
+              data-lang="en"
+              data-active="false"
+              aria-pressed="false"
+            >
+              EN
+            </button>
+          </div>
+
+          <ThemeToggle />
         </div>
       </div>
-    </div>
-  </header>
+    </header>
   </Fragment>
 
   <div class="ed-container ed-main-shell">
     <section class="ed-hero" aria-labelledby="ed-hero-title">
+      <p class="ed-hero-kicker">DIRECTORY · *.yunyun.page</p>
       <h1 id="ed-hero-title" class="ed-hero-title">윤윤의 웹 서비스</h1>
       <p id="ed-hero-desc" class="ed-hero-desc">
         직접 만들고 운영하는 서비스를 한곳에 모았습니다.
@@ -284,31 +288,31 @@ const bizData = {
   <Fragment slot="footer">
     <footer class="ed-footer">
       <div class="ed-container ed-footer-inner">
-      <div id="ed-footer-biz" class="ed-footer-biz">
-        <span>상호 <strong>{BUSINESS.companyName}</strong></span>
-        <span aria-hidden="true">·</span>
-        <span>사업자등록번호 <span class="ed-footer-mono">{BUSINESS.registrationNumber}</span></span>
-        <span aria-hidden="true">·</span>
-        <span>
-          문의{' '}
-          <button
-            type="button"
-            data-action="copy-email"
-            data-email={BUSINESS.email}
-            class="ed-copy-btn"
-          >
-            {BUSINESS.email}
-          </button>
-        </span>
-      </div>
-      <div class="ed-footer-bottom">
-        <span id="ed-footer-copy">© {currentYear} {BUSINESS.companyName}</span>
-        <nav class="ed-footer-links" aria-label="정책 링크">
-          <a id="ed-footer-privacy" href="/privacy" class="ed-footer-link">개인정보처리방침</a>
+        <div id="ed-footer-biz" class="ed-footer-biz">
+          <span>상호 <strong>{BUSINESS.companyName}</strong></span>
           <span aria-hidden="true">·</span>
-          <a id="ed-footer-terms" href="/terms" class="ed-footer-link">이용약관</a>
-        </nav>
-      </div>
+          <span>사업자등록번호 <span class="ed-footer-mono">{BUSINESS.registrationNumber}</span></span>
+          <span aria-hidden="true">·</span>
+          <span>
+            문의{' '}
+            <button
+              type="button"
+              data-action="copy-email"
+              data-email={BUSINESS.email}
+              class="ed-copy-btn"
+            >
+              {BUSINESS.email}
+            </button>
+          </span>
+        </div>
+        <div class="ed-footer-bottom">
+          <span id="ed-footer-copy">© {currentYear} {BUSINESS.companyName}</span>
+          <nav class="ed-footer-links" aria-label="정책 링크">
+            <a id="ed-footer-privacy" href="/privacy" class="ed-footer-link">개인정보처리방침</a>
+            <span aria-hidden="true">·</span>
+            <a id="ed-footer-terms" href="/terms" class="ed-footer-link">이용약관</a>
+          </nav>
+        </div>
       </div>
     </footer>
 
