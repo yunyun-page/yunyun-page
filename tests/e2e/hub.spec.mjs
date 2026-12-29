@@ -44,13 +44,15 @@ test.describe('yunyun-page hub core flows', () => {
 
   test('A1: 카테고리 칩이 목록을 좁히고 초기화 버튼으로 복원된다', async ({ page }) => {
     await page.goto('/');
-    // '게임' 카테고리 매칭 수는 데이터에 의존(현재 2개) — 고정 기대 대신 감소 검증으로 회귀를 잡는다.
+    // 하드코딩된 카테고리명 대신 첫 번째 비-전체 칩을 동적으로 선택해 데이터 변경에 의존하지 않는다.
     const before = await page.locator('.ed-row-item:not([hidden])').count();
-    await page.locator('[data-category="게임"]').click();
+    const targetChip = page.locator('.ed-chip[data-category]:not([data-category=""])').first();
+    await expect(targetChip).toBeVisible();
+    await targetChip.click();
     const after = await page.locator('.ed-row-item:not([hidden])').count();
     expect(after).toBeGreaterThan(0);
     expect(after).toBeLessThan(before);
-    await expect(page.locator('[data-category="게임"]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(targetChip).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('[data-category=""]').click();
     await expect(page.locator('.ed-row-item:not([hidden])')).toHaveCount(PROJECT_COUNT);
