@@ -4,7 +4,7 @@
     "name": "윤윤",
     "url": "https://yunyun.page"
   },
-  "updatedAt": "2026-12-31T00:40:54.325Z",
+  "updatedAt": "2027-01-01T08:27:18.290Z",
   "source": "cloudflare-dns",
   "projects": [
     {
@@ -250,7 +250,7 @@
         "ko": "메이플 코어 · 패치·직업·이벤트 종합 브리핑",
         "en": "메이플 코어 · 패치·직업·이벤트 종합 브리핑"
       },
-      "description": "메이플스토리 최신 패치 핵심 요약, 직업별 밸런스 변화, 진행 중 이벤트 마감을 한눈에 정리하는 메이플 코어",
+      "description": "메이플스토리 최신 패치 핵심 요약, 직업 위키 밸런스 변화, 진행 중 이벤트 마감을 한눈에 정리하는 메이플 코어",
       "url": "https://maplecore.yunyun.page",
       "hostname": "maplecore.yunyun.page",
       "category": "웹 서비스",
